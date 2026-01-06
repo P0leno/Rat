@@ -9,10 +9,10 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramBadRequest
 
-from bot.config import BOT_TOKEN, FIRST_ADMIN_ID
-import bot.database as db
-from bot.keyboards import *
-from bot.ws_server import ws_server
+from .config import BOT_TOKEN, FIRST_ADMIN_ID
+from . import database as db
+from .keyboards import *
+from .ws_server import ws_server
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -55,7 +55,7 @@ class InputStates(StatesGroup):
     waiting_for_screamer_sound = State()
 
 def get_screamer_config(pc_id: str) -> dict:
-        if pc_id not in screamer_settings:
+    if pc_id not in screamer_settings:
         screamer_settings[pc_id] = {
             "volume": 100, "duration": 5, "record": "none", "after": "none",
             "image": None, "sound": None
@@ -94,7 +94,7 @@ async def cmd_myid(message: Message):
 
 @dp.message(Command("stop"))
 async def cmd_stop(message: Message):
-        chat_id = message.chat.id
+    chat_id = message.chat.id
     stopped = []
 
     if chat_id in active_streams:
@@ -246,7 +246,7 @@ async def screamer_menu(callback: CallbackQuery):
     await screamer_menu_direct(callback, pc_id)
 
 async def screamer_menu_direct(callback: CallbackQuery, pc_id: str):
-        settings = get_screamer_config(pc_id)
+    settings = get_screamer_config(pc_id)
 
     has_image = "✅" if settings.get("image") else "❌"
     has_sound = "✅" if settings.get("sound") else "❌"
@@ -628,7 +628,7 @@ async def set_record_quality(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("stream_menu:"))
 async def show_stream_platform_menu(callback: CallbackQuery):
-        if not await check_admin(callback.from_user.id):
+    if not await check_admin(callback.from_user.id):
         await callback.answer("⛔ Доступ запрещен", show_alert=True)
         return
 
@@ -651,7 +651,7 @@ async def show_stream_platform_menu(callback: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("stream:"))
 async def request_stream_key(callback: CallbackQuery, state: FSMContext):
-        if not await check_admin(callback.from_user.id):
+    if not await check_admin(callback.from_user.id):
         await callback.answer("⛔ Доступ запрещен", show_alert=True)
         return
 
@@ -692,7 +692,7 @@ async def request_stream_key(callback: CallbackQuery, state: FSMContext):
 
 @dp.message(InputStates.waiting_for_stream_key)
 async def start_stream(message: Message, state: FSMContext):
-        data = await state.get_data()
+    data = await state.get_data()
     pc_id = data.get("pc_id")
     stream_type = data.get("stream_type")
     platform = data.get("platform", "twitch")
@@ -1256,7 +1256,7 @@ async def admin_logs(callback: CallbackQuery):
     if not logs:
         await callback.message.answer("📜 Логи пусты")
     else:
-        logs_text = "\n".join([f"[{log[5]}] User {log[1]} -> PC {log[2]}: {log[3]}" for log in logs])
+        logs_text = "\n".join([f"[{log.get('timestamp', '')}] User {log.get('user_id', '')} -> PC {log.get('pc_id', '')}: {log.get('action', '')}" for log in logs])
         file = BufferedInputFile(logs_text.encode(), filename="logs.txt")
         await callback.message.answer_document(file, caption="📜 Логи действий")
     await callback.answer()
@@ -1269,8 +1269,8 @@ async def admin_users(callback: CallbackQuery):
     else:
         text = "<b>👥 Пользователи:</b>\n\n"
         for user in users:
-            text += f"ID: <code>{user[0]}</code>\nUsername: @{user[1] or 'N/A'}\n"
-            text += f"Имя: {user[2]} {user[3] or ''}\nРегистрация: {user[4]}\n─────────────\n"
+            text += f"ID: <code>{user.get('user_id', '')}</code>\nUsername: @{user.get('username') or 'N/A'}\n"
+            text += f"Имя: {user.get('first_name', '')} {user.get('last_name') or ''}\nРегистрация: {user.get('registered_at', '')}\n─────────────\n"
         await callback.message.answer(text[:4000], parse_mode="HTML")
     await callback.answer()
 
@@ -1314,7 +1314,7 @@ async def admin_list_admins(callback: CallbackQuery):
     else:
         text = "<b>👑 Админы:</b>\n\n"
         for admin in admins:
-            text += f"ID: <code>{admin[0]}</code>\nUsername: @{admin[1] or 'N/A'}\nДобавлен: {admin[3]}\n─────────────\n"
+            text += f"ID: <code>{admin.get('user_id', '')}</code>\nUsername: @{admin.get('username') or 'N/A'}\nДобавлен: {admin.get('added_at', '')}\n─────────────\n"
     await callback.message.answer(text, parse_mode="HTML")
     await callback.answer()
 
@@ -1330,20 +1330,21 @@ async def admin_db_menu(callback: CallbackQuery):
 @dp.callback_query(F.data == "admin:db_download")
 async def admin_db_download(callback: CallbackQuery):
     data = await db.export_db()
-    file = BufferedInputFile(data, filename="database.db")
-    await callback.message.answer_document(file, caption="💾 База данных")
+    file = BufferedInputFile(data, filename="database_export.json")
+    await callback.message.answer_document(file, caption="💾 Экспорт базы данных (JSON)")
     await callback.answer()
 
 @dp.callback_query(F.data == "admin:db_recreate")
 async def admin_db_recreate(callback: CallbackQuery):
-    await db.recreate_db()
-    await callback.message.answer("✅ База данных пересоздана")
+    await db.init_db()
+    await db.clear_cache()
+    await callback.message.answer("✅ Таблицы пересозданы, кэш очищен")
     await callback.answer()
 
 @dp.callback_query(F.data == "admin:db_delete")
 async def admin_db_delete(callback: CallbackQuery):
-    await db.delete_db()
-    await callback.message.answer("✅ База данных удалена")
+    await db.clear_cache()
+    await callback.message.answer("✅ Кэш очищен")
     await callback.answer()
 
 async def run_ws_server():

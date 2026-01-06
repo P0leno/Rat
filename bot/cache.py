@@ -2,7 +2,7 @@ import json
 import asyncio
 from typing import Optional, Any, List
 import redis.asyncio as aioredis
-from config import REDIS_HOST, REDIS_PORT, REDIS_DB, REDIS_PASSWORD
+from .config import REDIS_HOST, REDIS_PORT, REDIS_DB, REDIS_PASSWORD
 
 
 class RedisCache:

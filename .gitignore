@@ -1,0 +1,33 @@
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual Environment
+venv/
+.venv/
+env/
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+bot_logs.log
+
+# Database (optional, usually good to ignore local DBs)
+*.db
+bot/database.db
+
+# Sensitive
+config.py
+bot/config.py

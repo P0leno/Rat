@@ -4,8 +4,8 @@ import json
 import base64
 from datetime import datetime
 from typing import Dict, Optional
-from bot.config import WS_HOST, WS_PORT
-import bot.database as db
+from .config import WS_HOST, WS_PORT
+from . import database as db
 
 class WebSocketServer:
     def __init__(self):
