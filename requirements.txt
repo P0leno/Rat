@@ -5,8 +5,11 @@ aiohttp==3.10.10
 # WebSocket
 websockets==12.0
 
-# Database
-aiosqlite==0.20.0
+# Database - PostgreSQL
+asyncpg==0.29.0
+
+# Redis Cache
+redis==5.0.1
 
 # System info
 psutil==6.0.0
