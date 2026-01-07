@@ -1,14 +1,26 @@
-websockets
-psutil
-wmi
-pywin32
-pillow
-opencv-python
-pyautogui
-mss
-pyaudio
-pycaw
-cryptography
-pyperclip
-numpy
-pycryptodome
+# WebSocket (for connection)
+websockets==12.0
+
+# System info
+psutil==6.0.0
+wmi==1.5.1
+pywin32==306
+
+# Multimedia
+pillow==10.4.0
+opencv-python==4.10.0.84
+pyautogui==0.9.54
+mss==9.0.2
+
+# Audio
+pyaudio==0.2.14
+pycaw==20240210
+
+# Encryption
+cryptography==43.0.1
+
+# Clipboard
+pyperclip==1.9.0
+
+# Screen streaming
+numpy==2.1.2

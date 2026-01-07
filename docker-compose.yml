@@ -34,6 +34,28 @@ services:
       timeout: 5s
       retries: 5
 
+  bot:
+    build: .
+    container_name: rat_bot
+    restart: always
+    environment:
+      - BOT_TOKEN=${BOT_TOKEN}
+      - WS_HOST=0.0.0.0
+      - WS_PORT=8765
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    ports:
+      - "8765:8765"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+
 volumes:
   postgres_data:
   redis_data:
