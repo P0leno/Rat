@@ -2,7 +2,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 def get_pc_list_keyboard(pcs: list) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     for pc in pcs:
         status_emoji = "🟢" if pc['is_online'] else "🔴"
@@ -15,13 +15,14 @@ def get_pc_list_keyboard(pcs: list) -> InlineKeyboardMarkup:
         )
 
     builder.row(
-        InlineKeyboardButton(text="🔄 Обновить", callback_data="refresh_pcs")
+        InlineKeyboardButton(text="🔄 Обновить", callback_data="refresh_pcs"),
+        InlineKeyboardButton(text="⚙️ Настройки", callback_data="settings")
     )
 
     return builder.as_markup()
 
 def get_pc_menu_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     buttons = [
         ("⚡ Питание", f"power:{pc_id}"),
@@ -46,7 +47,7 @@ def get_pc_menu_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_power_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="💤 Спящий режим", callback_data=f"cmd:sleep:{pc_id}"),
@@ -64,7 +65,7 @@ def get_power_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_fun_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="😱 СКРИМЕР", callback_data=f"screamer_menu:{pc_id}")
@@ -95,7 +96,7 @@ def get_fun_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_screamer_menu_keyboard(pc_id: str, settings: dict = None) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     if settings is None:
         settings = {"volume": 100, "duration": 5, "record": "none", "after": "none"}
@@ -132,7 +133,7 @@ def get_screamer_menu_keyboard(pc_id: str, settings: dict = None) -> InlineKeybo
     return builder.as_markup()
 
 def get_screamer_volume_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="25%", callback_data=f"scr_set_vol:25:{pc_id}"),
@@ -145,7 +146,7 @@ def get_screamer_volume_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_screamer_duration_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="3с", callback_data=f"scr_set_dur:3:{pc_id}"),
@@ -162,7 +163,7 @@ def get_screamer_duration_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_screamer_record_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="❌ Не записывать", callback_data=f"scr_set_rec:none:{pc_id}")
@@ -181,7 +182,7 @@ def get_screamer_record_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_screamer_after_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="❌ Ничего", callback_data=f"scr_set_after:none:{pc_id}")
@@ -200,7 +201,7 @@ def get_screamer_after_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_sound_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🔊 Макс громкость", callback_data=f"cmd:vol_max:{pc_id}"),
@@ -219,7 +220,7 @@ def get_sound_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_security_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🛡 Откл Defender", callback_data=f"cmd:disable_defender:{pc_id}"),
@@ -244,7 +245,7 @@ def get_security_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_network_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🌐 Открыть URL", callback_data=f"input:open_url:{pc_id}")
@@ -254,7 +255,7 @@ def get_network_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_clipboard_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="👁 Посмотреть", callback_data=f"cmd:clipboard_get:{pc_id}"),
@@ -265,7 +266,7 @@ def get_clipboard_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_media_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="📷 Скриншот", callback_data=f"cmd:screenshot:{pc_id}"),
@@ -293,7 +294,7 @@ def get_media_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_quality_menu_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="📊 Качество стрима", callback_data=f"quality_stream:{pc_id}")
@@ -309,7 +310,7 @@ def get_quality_menu_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_stream_quality_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🔴 1080p 60fps (6000k)", callback_data=f"set_stream_q:1080p60:{pc_id}"),
@@ -331,7 +332,7 @@ def get_stream_quality_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_record_quality_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🔴 Высокое (1080p 30fps)", callback_data=f"set_record_q:high:{pc_id}"),
@@ -347,7 +348,7 @@ def get_record_quality_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_files_keyboard(pc_id: str, current_path: str = "C:\\") -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="📂 Содержимое папки", callback_data=f"cmd:list_dir:{pc_id}"),
@@ -373,7 +374,7 @@ def get_files_keyboard(pc_id: str, current_path: str = "C:\\") -> InlineKeyboard
     return builder.as_markup()
 
 def get_encrypt_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="🔐 Зашифровать", callback_data=f"input:encrypt:{pc_id}"),
@@ -387,7 +388,7 @@ def get_encrypt_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_admin_keyboard() -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="📜 Логи", callback_data="admin:logs"),
@@ -408,7 +409,7 @@ def get_admin_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_db_menu_keyboard() -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="📥 Скачать БД", callback_data="admin:db_download"),
@@ -423,7 +424,7 @@ def get_db_menu_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_confirm_keyboard(action: str, pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
 
     builder.row(
         InlineKeyboardButton(text="✅ Да", callback_data=f"confirmed:{action}:{pc_id}"),
@@ -433,7 +434,7 @@ def get_confirm_keyboard(action: str, pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_back_keyboard(pc_id: str, back_to: str = "pc") -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
     if back_to == "media":
         builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"media:{pc_id}"))
     elif back_to == "sound":
@@ -445,7 +446,7 @@ def get_back_keyboard(pc_id: str, back_to: str = "pc") -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_stream_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="🛑 Остановить стрим", callback_data=f"cmd:stop_all:{pc_id}")
     )
@@ -453,7 +454,7 @@ def get_stream_keyboard(pc_id: str) -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 def get_stream_platform_keyboard(pc_id: str, stream_type: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="🟣 Twitch", callback_data=f"stream:twitch:{stream_type}:{pc_id}"),
         InlineKeyboardButton(text="🔴 YouTube", callback_data=f"stream:youtube:{stream_type}:{pc_id}")
@@ -462,8 +463,37 @@ def get_stream_platform_keyboard(pc_id: str, stream_type: str) -> InlineKeyboard
     return builder.as_markup()
 
 def get_stop_recording_keyboard(pc_id: str) -> InlineKeyboardMarkup:
-        builder = InlineKeyboardBuilder()
+    builder = InlineKeyboardBuilder()
     builder.row(
         InlineKeyboardButton(text="🛑 Остановить запись", callback_data=f"cmd:stop_all:{pc_id}")
     )
     return builder.as_markup()
+
+
+def get_settings_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="👥 Пользователи панели", callback_data="settings:dashboard_users")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_pcs"))
+    return builder.as_markup()
+
+
+def get_dashboard_users_keyboard(users: list) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    
+    for user in users:
+        builder.row(
+            InlineKeyboardButton(
+                text=f"👤 {user['username']}",
+                callback_data=f"dash_user:{user['username']}"
+            )
+        )
+        
+    builder.row(
+        InlineKeyboardButton(text="➕ Добавить пользователя", callback_data="dash_user:add"),
+        InlineKeyboardButton(text="➖ Удалить пользователя", callback_data="dash_user:remove")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="settings"))
+    return builder.as_markup()
+

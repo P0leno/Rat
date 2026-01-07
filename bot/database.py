@@ -124,6 +124,17 @@ async def init_db():
                 value TEXT
             )
         ''')
+
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS dashboard_users (
+                id BIGSERIAL PRIMARY KEY,
+                username VARCHAR(255) UNIQUE NOT NULL,
+                password VARCHAR(255) NOT NULL,
+                auth_key VARCHAR(255) NOT NULL,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                created_by BIGINT
+            )
+        ''')
         
         await conn.execute('CREATE INDEX IF NOT EXISTS idx_users_registered ON users(registered_at)')
         await conn.execute('CREATE INDEX IF NOT EXISTS idx_pcs_online ON pcs(is_online)')
@@ -567,3 +578,46 @@ async def clear_cache():
     await cache.delete("admins:all")
     await cache.delete("users:all")
     await cache.delete("pcs:all")
+
+
+async def add_dashboard_user(username: str, password_hash: str, auth_key: str, created_by: int):
+    """Adds a new dashboard user."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO dashboard_users (username, password, auth_key, created_by, created_at)
+            VALUES ($1, $2, $3, $4, NOW())
+        ''', username, password_hash, auth_key, created_by)
+
+
+async def delete_dashboard_user(username: str):
+    """Deletes a dashboard user by username."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('DELETE FROM dashboard_users WHERE username = $1', username)
+
+
+async def get_all_dashboard_users() -> List[Dict]:
+    """Returns all dashboard users."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        rows = await conn.fetch('SELECT * FROM dashboard_users ORDER BY created_at DESC')
+    
+    return [dict(row) for row in rows]
+
+
+async def get_dashboard_user_by_username(username: str) -> Optional[Dict]:
+    """Returns a dashboard user by username."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('SELECT * FROM dashboard_users WHERE username = $1', username)
+    
+    return dict(row) if row else None

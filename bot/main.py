@@ -26,6 +26,8 @@ active_recordings = {}
 
 screamer_settings = {}
 
+import secrets
+
 class InputStates(StatesGroup):
     waiting_for_message = State()
     waiting_for_cmd = State()
@@ -53,6 +55,8 @@ class InputStates(StatesGroup):
     waiting_for_fake_notification = State()
     waiting_for_screamer_image = State()
     waiting_for_screamer_sound = State()
+    waiting_for_dashboard_username = State()
+    waiting_for_dashboard_password = State()
 
 def get_screamer_config(pc_id: str) -> dict:
     if pc_id not in screamer_settings:
@@ -1347,6 +1351,146 @@ async def admin_db_delete(callback: CallbackQuery):
     await callback.message.answer("✅ Кэш очищен")
     await callback.answer()
 
+@dp.callback_query(F.data == "settings")
+async def settings_menu(callback: CallbackQuery):
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    try:
+        await callback.message.edit_text("⚙️ <b>Настройки</b>",
+                                         reply_markup=get_settings_keyboard(), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data == "settings:dashboard_users")
+async def dashboard_users_menu(callback: CallbackQuery):
+    if not await check_admin(callback.from_user.id):
+        return
+    
+    users = await db.get_all_dashboard_users()
+    try:
+        await callback.message.edit_text("👥 <b>Пользователи панели</b>",
+                                         reply_markup=get_dashboard_users_keyboard(users), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data == "dash_user:add")
+async def add_dash_user_start(callback: CallbackQuery, state: FSMContext):
+    await state.set_state(InputStates.waiting_for_dashboard_username)
+    await callback.message.answer("➕ Введите имя пользователя для панели:")
+    await callback.answer()
+
+@dp.message(InputStates.waiting_for_dashboard_username)
+async def handle_dash_username(message: Message, state: FSMContext):
+    username = message.text.strip()
+    existing = await db.get_dashboard_user_by_username(username)
+    if existing:
+        await message.answer("❌ Пользователь с таким именем уже существует.")
+        return
+    
+    await state.update_data(username=username)
+    await state.set_state(InputStates.waiting_for_dashboard_password)
+    await message.answer("🔑 Введите пароль:")
+
+@dp.message(InputStates.waiting_for_dashboard_password)
+async def handle_dash_password(message: Message, state: FSMContext):
+    password = message.text.strip()
+    data = await state.get_data()
+    username = data.get("username")
+    
+    # Generate 32-byte hex key (256 bits)
+    auth_key = secrets.token_hex(32)
+    
+    # In a real scenario we might hash the password, but here the requirement is:
+    # "at entry requests login/password, encrypts them with key"
+    # So the dashboard needs the raw password? Or does the user enter raw password and client encrypts it?
+    # Requirement: "creates users and stores in DB... gives user pass and crypto key... client writes login pass key... encrypts login and pass with key"
+    # So we store the password? Or a hash? 
+    # If client sends encrypted(password), server decrypts with key, gets password, compares with DB.
+    # So DB should store something to compare against. Preferably hash.
+    # But if we encrypt "login+password", on server we get "login+password".
+    # We can match login, then verify password. 
+    # Let's store password hash for security, but for now to keep it simple as requested ("stores in DB"), 
+    # I will stick to storing it as is or hash it. Hashing is better.
+    # But the client sends encrypted password. If I store hash, I decrypt -> hash -> compare.
+    # OK, I will store hash. But wait, "gives user pass and crypto key".
+    
+    import hashlib
+    pass_hash = hashlib.sha256(password.encode()).hexdigest()
+    
+    await db.add_dashboard_user(username, pass_hash, auth_key, message.from_user.id)
+    
+    await message.answer(
+        f"✅ Пользователь создан!\n\n"
+        f"👤 Логин: <code>{username}</code>\n"
+        f"🔑 Пароль: <code>{password}</code>\n"
+        f"🔐 Ключ шифрования: <code>{auth_key}</code>\n\n"
+        f"⚠️ Сохраните ключ! Он нужен для входа.",
+        parse_mode="HTML"
+    )
+    await state.clear()
+    
+    # Refresh menu if possible? No, difficult from message handler.
+
+@dp.callback_query(F.data.startswith("dash_user:"))
+async def dash_user_details(callback: CallbackQuery):
+    action = callback.data.split(":")[1]
+    
+    if action == "add":
+        return # Handled above
+    if action == "remove":
+        # Show list to remove?
+        # Actually my keyboard has a list. If I click a user it sends dash_user:<username>
+        # So "remove" button in the keyboard is redundant if I can click users to delete them?
+        # No, "remove" button was intended to switch mode or something.
+        # Let's make "remove" just prompt "Click on a user to delete" but that's complex UI.
+        # Let's handle generic user click as showing details with Delete button.
+        pass
+
+    username = action
+    user = await db.get_dashboard_user_by_username(username)
+    
+    if not user:
+        await callback.answer("❌ Пользователь не найден", show_alert=True)
+        # Refresh list
+        users = await db.get_all_dashboard_users()
+        try:
+            await callback.message.edit_reply_markup(reply_markup=get_dashboard_users_keyboard(users))
+        except:
+            pass
+        return
+
+    text = f"👤 <b>Пользователь: {user['username']}</b>\n\n"
+    text += f"🔐 Ключ: <code>{user['auth_key']}</code>\n"
+    text += f"📅 Создан: {user['created_at']}"
+    
+    builder = InlineKeyboardBuilder()
+    builder.row(InlineKeyboardButton(text="🗑 Удалить", callback_data=f"dash_del:{username}"))
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="settings:dashboard_users"))
+    
+    try:
+        await callback.message.edit_text(text, reply_markup=builder.as_markup(), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("dash_del:"))
+async def delete_dash_user(callback: CallbackQuery):
+    username = callback.data.split(":")[1]
+    await db.delete_dashboard_user(username)
+    
+    await callback.answer(f"✅ Пользователь {username} удален")
+    
+    # Back to list
+    users = await db.get_all_dashboard_users()
+    try:
+        await callback.message.edit_text("👥 <b>Пользователи панели</b>",
+                                         reply_markup=get_dashboard_users_keyboard(users), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+
 async def run_ws_server():
     await ws_server.start()
 
@@ -1361,4 +1505,17 @@ async def main():
     await asyncio.gather(run_ws_server(), run_bot())
 
 if __name__ == "__main__":
+        print("""
+                                d8b           
+                      d8P   88P           
+                   d888888Pd88            
+  88bd88b d888b8b    ?88'  888  ?88   d8P 
+  88P'  `d8P' ?88    88P   ?88  d88   88  
+ d88     88b  ,88b   88b    88b ?8(  d88  
+d88'     `?88P'`88b  `?8b    88b`?88P'?8b 
+                                       )88
+    Starting Server...                ,d8P
+                                   `?888P'
+
+    """)
     asyncio.run(main())

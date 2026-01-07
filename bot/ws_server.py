@@ -4,12 +4,15 @@ import json
 import base64
 from datetime import datetime
 from typing import Dict, Optional
+import hashlib
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .config import WS_HOST, WS_PORT
 from . import database as db
 
 class WebSocketServer:
     def __init__(self):
         self.clients: Dict[str, websockets.WebSocketServerProtocol] = {}
+        self.dashboards = set()
         self.pending_responses: Dict[str, asyncio.Future] = {}
         self.stream_callbacks: Dict[str, callable] = {}
         self.server = None
@@ -29,6 +32,7 @@ class WebSocketServer:
 
         await db.add_pc(pc_id, ip, db_info)
         print(f"[+] PC registered: {pc_id} ({ip})")
+        await self.broadcast_to_dashboards({"type": "pc_online", "pc_id": pc_id, "info": db_info, "ip": ip})
 
     async def unregister(self, pc_id: str):
         if pc_id in self.clients:
@@ -38,6 +42,7 @@ class WebSocketServer:
             self.stream_callbacks.pop(key, None)
         await db.update_pc_status(pc_id, False)
         print(f"[-] PC disconnected: {pc_id}")
+        await self.broadcast_to_dashboards({"type": "pc_offline", "pc_id": pc_id})
 
     def is_online(self, pc_id: str) -> bool:
         return pc_id in self.clients
@@ -98,7 +103,80 @@ class WebSocketServer:
             except:
                 pass
 
+    async def broadcast_to_dashboards(self, message: dict):
+        if not self.dashboards:
+            return
+        data = json.dumps(message)
+        to_remove = set()
+        for ws in self.dashboards:
+            try:
+                await ws.send(data)
+            except:
+                to_remove.add(ws)
+        self.dashboards -= to_remove
+
+    async def handle_dashboard(self, websocket):
+        try:
+            raw = await asyncio.wait_for(websocket.recv(), timeout=10)
+            data = json.loads(raw)
+            iv = bytes.fromhex(data['iv'])
+            ciphertext = bytes.fromhex(data['ciphertext'])
+            
+            users = await db.get_all_dashboard_users()
+            authenticated_user = None
+            
+            for user in users:
+                try:
+                    key = bytes.fromhex(user['auth_key'])
+                    aesgcm = AESGCM(key)
+                    plaintext = aesgcm.decrypt(iv, ciphertext, None)
+                    creds = json.loads(plaintext.decode())
+                    
+                    if creds['username'] == user['username']:
+                        pass_hash = hashlib.sha256(creds['password'].encode()).hexdigest()
+                        if pass_hash == user['password']:
+                            authenticated_user = user
+                            break
+                except Exception:
+                    continue
+            
+            if not authenticated_user:
+                await websocket.close(code=4001, reason="Auth failed")
+                return
+
+            self.dashboards.add(websocket)
+            
+            pcs = await db.get_all_pcs()
+            pc_list = []
+            for pc in pcs:
+                p = dict(pc)
+                p['is_online'] = self.is_online(p['pc_id'])
+                if p.get('created_at'): p['created_at'] = str(p['created_at'])
+                if p.get('last_online'): p['last_online'] = str(p['last_online'])
+                pc_list.append(p)
+                
+            await websocket.send(json.dumps({
+                "type": "init",
+                "pcs": pc_list,
+                "user": authenticated_user['username']
+            }))
+            
+            try:
+                async for message in websocket:
+                    pass
+            finally:
+                if websocket in self.dashboards:
+                    self.dashboards.remove(websocket)
+                
+        except Exception as e:
+            print(f"Dashboard error: {e}")
+            await websocket.close()
+
     async def handle_client(self, websocket):
+        if hasattr(websocket, 'path') and websocket.path == '/dash':
+            await self.handle_dashboard(websocket)
+            return
+
         pc_id = None
 
         try:
