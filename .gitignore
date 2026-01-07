@@ -29,5 +29,4 @@ bot_logs.log
 bot/database.db
 
 # Sensitive
-config.py
-bot/config.py
+
