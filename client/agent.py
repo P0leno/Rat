@@ -54,7 +54,7 @@ def log(msg):
     print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
 
 def install_persistence():
-        try:
+    try:
         current_path = sys.executable if getattr(sys, 'frozen', False) else os.path.abspath(__file__)
         os.makedirs(PERSISTENCE_FOLDER, exist_ok=True)
         if getattr(sys, 'frozen', False):

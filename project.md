@@ -164,6 +164,13 @@ Rat/
 
 В этот раздел записываются все новые функции и исправленные ошибки.
 
+### [2026-01-06] Bug Fixes
+*   ✅ **Исправлена незавершенная f-строка** в функции `format_pc_info` (bot/main.py:76)
+*   ✅ **Исправлены склеенные тексты** для Twitch/YouTube стрима (bot/main.py:684, 744)
+*   ✅ **Исправлен вызов stop_stream** с неправильными параметрами (bot/main.py:774)
+*   ✅ **Добавлены недостающие импорты** InlineKeyboardBuilder и InlineKeyboardMarkup (bot/main.py)
+*   ✅ **Исправлен неправильный отступ** в функции install_persistence (client/agent.py:57)
+
 ### [2026-01-06] Global Optimization
 *   ✅ **PostgreSQL Migration**: Полный переезд с SQLite на Postgres.
 *   ✅ **Redis Caching**: Внедрен кэш для статусов и настроек.
