@@ -10,3 +10,6 @@ asyncpg==0.29.0
 
 # Redis Cache
 redis==5.0.1
+
+# File operations
+aiofiles==23.2.1

@@ -248,6 +248,9 @@ class WebSocketServer:
 
         elif msg_type == "heartbeat":
             await db.update_pc_status(pc_id, True)
+            # Cancel rollback timer if connection is stable
+            if websocket:
+                await websocket.send(json.dumps({"type": "cancel_rollback"}))
 
         elif msg_type == "check_db":
             check_pc_id = data.get("pc_id", pc_id)
@@ -259,6 +262,65 @@ class WebSocketServer:
                     await websocket.send(json.dumps({"type": "need_register"}))
             else:
                 await db.update_pc_status(check_pc_id, True)
+        
+        elif msg_type == "check_updates":
+            # Client checking for updates
+            current_version = data.get("version", "1.0.0")
+            updates = await db.get_available_updates(pc_id, current_version, "client")
+            if updates:
+                latest = updates[0]
+                if websocket:
+                    await websocket.send(json.dumps({
+                        "type": "update_available",
+                        "update": {
+                            "version": latest["version"],
+                            "changelog": latest.get("changelog", ""),
+                            "file_path": latest.get("file_path", "")
+                        }
+                    }))
+        
+        elif msg_type == "update_result":
+            # Client reported update result
+            result = data.get("result", {})
+            if result.get("error"):
+                print(f"[!] Update failed on {pc_id}: {result['error']}")
+            else:
+                print(f"[+] Update installed on {pc_id}: {result.get('status', 'OK')}")
+        
+        elif msg_type == "rollback":
+            # Client rolled back version
+            from_version = data.get("from_version")
+            to_version = data.get("to_version")
+            reason = data.get("reason", "")
+            await db.add_rollback(pc_id, from_version, to_version, "client", reason)
+            # Broadcast to dashboards for admin notification
+            await self.broadcast_to_dashboards({
+                "type": "rollback",
+                "pc_id": pc_id,
+                "from_version": from_version,
+                "to_version": to_version,
+                "reason": reason
+            })
+            print(f"[!] Rollback on {pc_id}: {from_version} -> {to_version} ({reason})")
+
+        elif msg_type == "check_updates":
+            check_pc_id = data.get("pc_id", pc_id)
+            client_version = data.get("version", "unknown")
+            
+            # Update PC version if needed
+            pc = await db.get_pc(check_pc_id)
+            if pc and pc.get('current_version') != client_version:
+                await db.set_pc_version(check_pc_id, client_version)
+            
+            # Check for pending updates
+            from .updater import VersionManager
+            update_info = await VersionManager.check_for_updates(check_pc_id)
+            
+            if update_info.get("has_updates") and websocket:
+                await websocket.send(json.dumps({
+                    "type": "updates_available",
+                    "updates": update_info.get("pending_updates", [])
+                }))
 
     async def start(self):
         print(f"[*] WebSocket server starting on {WS_HOST}:{WS_PORT}")

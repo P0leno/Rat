@@ -136,6 +136,79 @@ async def init_db():
             )
         ''')
         
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS versions (
+                id BIGSERIAL PRIMARY KEY,
+                version VARCHAR(50) UNIQUE NOT NULL,
+                version_type VARCHAR(20) NOT NULL DEFAULT 'client',
+                file_path TEXT,
+                file_hash VARCHAR(64),
+                changelog TEXT,
+                is_approved BOOLEAN DEFAULT FALSE,
+                is_testing BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                created_by BIGINT
+            )
+        ''')
+        
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS pc_versions (
+                pc_id VARCHAR(255) NOT NULL,
+                version VARCHAR(50) NOT NULL,
+                version_type VARCHAR(20) NOT NULL DEFAULT 'client',
+                installed_at TIMESTAMPTZ DEFAULT NOW(),
+                is_current BOOLEAN DEFAULT TRUE,
+                PRIMARY KEY (pc_id, version, version_type)
+            )
+        ''')
+        
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS modules (
+                id BIGSERIAL PRIMARY KEY,
+                module_name VARCHAR(255) UNIQUE NOT NULL,
+                module_type VARCHAR(50) NOT NULL,
+                github_path TEXT,
+                version VARCHAR(50),
+                file_path TEXT,
+                file_hash VARCHAR(64),
+                is_compiled BOOLEAN DEFAULT FALSE,
+                is_active BOOLEAN DEFAULT TRUE,
+                description TEXT,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        ''')
+        
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS pc_modules (
+                pc_id VARCHAR(255) NOT NULL,
+                module_id BIGINT NOT NULL,
+                is_installed BOOLEAN DEFAULT FALSE,
+                installed_version VARCHAR(50),
+                installed_at TIMESTAMPTZ,
+                PRIMARY KEY (pc_id, module_id),
+                FOREIGN KEY (module_id) REFERENCES modules(id) ON DELETE CASCADE
+            )
+        ''')
+        
+        await conn.execute('''
+            CREATE TABLE IF NOT EXISTS update_rollbacks (
+                id BIGSERIAL PRIMARY KEY,
+                pc_id VARCHAR(255) NOT NULL,
+                from_version VARCHAR(50) NOT NULL,
+                to_version VARCHAR(50) NOT NULL,
+                version_type VARCHAR(20) NOT NULL,
+                rollback_reason TEXT,
+                rollback_at TIMESTAMPTZ DEFAULT NOW()
+            )
+        ''')
+        
+        await conn.execute('''
+            ALTER TABLE pcs ADD COLUMN IF NOT EXISTS is_test_pc BOOLEAN DEFAULT FALSE,
+                           ADD COLUMN IF NOT EXISTS current_version VARCHAR(50),
+                           ADD COLUMN IF NOT EXISTS last_update_check TIMESTAMPTZ
+        ''')
+        
         await conn.execute('CREATE INDEX IF NOT EXISTS idx_users_registered ON users(registered_at)')
         await conn.execute('CREATE INDEX IF NOT EXISTS idx_pcs_online ON pcs(is_online)')
         await conn.execute('CREATE INDEX IF NOT EXISTS idx_pcs_last_online ON pcs(last_online DESC)')
@@ -621,3 +694,518 @@ async def get_dashboard_user_by_username(username: str) -> Optional[Dict]:
         row = await conn.fetchrow('SELECT * FROM dashboard_users WHERE username = $1', username)
     
     return dict(row) if row else None
+
+
+# Version Management Functions
+async def get_current_version(version_type: str = "client") -> Optional[Dict]:
+    """Get current approved version for client or bot."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('''
+            SELECT * FROM versions 
+            WHERE version_type = $1 AND is_approved = TRUE 
+            ORDER BY created_at DESC LIMIT 1
+        ''', version_type)
+    
+    return dict(row) if row else None
+
+
+async def get_version(version: str, version_type: str = "client") -> Optional[Dict]:
+    """Get specific version."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('''
+            SELECT * FROM versions 
+            WHERE version = $1 AND version_type = $2
+        ''', version, version_type)
+    
+    return dict(row) if row else None
+
+
+async def add_version(version: str, version_type: str, file_path: str = None, 
+                     file_hash: str = None, changelog: str = "", 
+                     is_approved: bool = False, is_testing: bool = False,
+                     created_by: int = None) -> bool:
+    """Add new version."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                INSERT INTO versions (version, version_type, file_path, file_hash, 
+                                    changelog, is_approved, is_testing, created_by)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                ON CONFLICT (version) DO UPDATE SET
+                    file_path = COALESCE($3, versions.file_path),
+                    file_hash = COALESCE($4, versions.file_hash),
+                    changelog = COALESCE($5, versions.changelog),
+                    is_approved = $6,
+                    is_testing = $7
+            ''', version, version_type, file_path, file_hash, changelog, 
+                is_approved, is_testing, created_by)
+        return True
+    except Exception as e:
+        print(f"Error adding version: {e}")
+        return False
+
+
+async def approve_version(version: str, version_type: str = "client") -> bool:
+    """Approve version for distribution."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                UPDATE versions SET is_approved = TRUE 
+                WHERE version = $1 AND version_type = $2
+            ''', version, version_type)
+        return True
+    except:
+        return False
+
+
+async def get_available_updates(pc_id: str, current_version: str, version_type: str = "client") -> List[Dict]:
+    """Get available updates for PC (approved or testing if PC is test)."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    # Check if PC is test PC
+    pc = await get_pc(pc_id)
+    is_test = pc.get('is_test_pc', False) if pc else False
+    
+    async with pool.acquire() as conn:
+        if is_test:
+            # Test PCs get all updates (approved and testing)
+            rows = await conn.fetch('''
+                SELECT * FROM versions 
+                WHERE version_type = $1 
+                AND (is_approved = TRUE OR is_testing = TRUE)
+                AND version > $2
+                ORDER BY created_at DESC
+            ''', version_type, current_version)
+        else:
+            # Regular PCs only get approved updates
+            rows = await conn.fetch('''
+                SELECT * FROM versions 
+                WHERE version_type = $1 
+                AND is_approved = TRUE
+                AND version > $2
+                ORDER BY created_at DESC
+            ''', version_type, current_version)
+    
+    return [dict(row) for row in rows]
+
+
+async def set_pc_version(pc_id: str, version: str, version_type: str = "client") -> bool:
+    """Set current version for PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            # Mark all versions as not current
+            await conn.execute('''
+                UPDATE pc_versions SET is_current = FALSE 
+                WHERE pc_id = $1 AND version_type = $2
+            ''', pc_id, version_type)
+            
+            # Add new version record
+            await conn.execute('''
+                INSERT INTO pc_versions (pc_id, version, version_type, installed_at, is_current)
+                VALUES ($1, $2, $3, NOW(), TRUE)
+                ON CONFLICT (pc_id, version, version_type) DO UPDATE SET
+                    is_current = TRUE,
+                    installed_at = NOW()
+            ''', pc_id, version, version_type)
+            
+            # Update PC table
+            await conn.execute('''
+                UPDATE pcs SET current_version = $1, last_update_check = NOW()
+                WHERE pc_id = $2
+            ''', version, pc_id)
+        
+        return True
+    except:
+        return False
+
+
+async def set_pc_test_mode(pc_id: str, is_test: bool) -> bool:
+    """Set PC as test PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                UPDATE pcs SET is_test_pc = $1 WHERE pc_id = $2
+            ''', is_test, pc_id)
+        return True
+    except:
+        return False
+
+
+async def add_rollback(pc_id: str, from_version: str, to_version: str, 
+                      version_type: str, reason: str = "") -> bool:
+    """Record version rollback."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                INSERT INTO update_rollbacks (pc_id, from_version, to_version, 
+                                             version_type, rollback_reason)
+                VALUES ($1, $2, $3, $4, $5)
+            ''', pc_id, from_version, to_version, version_type, reason)
+        return True
+    except:
+        return False
+
+
+# Module Management Functions
+async def get_all_modules() -> List[Dict]:
+    """Get all modules."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        rows = await conn.fetch('SELECT * FROM modules ORDER BY module_name')
+    
+    return [dict(row) for row in rows]
+
+
+async def get_module(module_id: int) -> Optional[Dict]:
+    """Get module by ID."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('SELECT * FROM modules WHERE id = $1', module_id)
+    
+    return dict(row) if row else None
+
+
+async def add_module(module_name: str, module_type: str, github_path: str = None,
+                    version: str = None, file_path: str = None, file_hash: str = None,
+                    is_compiled: bool = False, description: str = "") -> int:
+    """Add new module."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('''
+            INSERT INTO modules (module_name, module_type, github_path, version, 
+                               file_path, file_hash, is_compiled, description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (module_name) DO UPDATE SET
+                module_type = $2,
+                github_path = COALESCE($3, modules.github_path),
+                version = COALESCE($4, modules.version),
+                file_path = COALESCE($5, modules.file_path),
+                file_hash = COALESCE($6, modules.file_hash),
+                is_compiled = $7,
+                description = COALESCE($8, modules.description),
+                updated_at = NOW()
+            RETURNING id
+        ''', module_name, module_type, github_path, version, file_path, 
+            file_hash, is_compiled, description)
+    
+    return row['id'] if row else None
+
+
+async def get_pc_modules(pc_id: str) -> List[Dict]:
+    """Get installed modules for PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        rows = await conn.fetch('''
+            SELECT m.*, pm.is_installed, pm.installed_version, pm.installed_at
+            FROM modules m
+            LEFT JOIN pc_modules pm ON m.id = pm.module_id AND pm.pc_id = $1
+            ORDER BY m.module_name
+        ''', pc_id)
+    
+    return [dict(row) for row in rows]
+
+
+async def install_module_on_pc(pc_id: str, module_id: int, version: str) -> bool:
+    """Install module on PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                INSERT INTO pc_modules (pc_id, module_id, is_installed, 
+                                       installed_version, installed_at)
+                VALUES ($1, $2, TRUE, $3, NOW())
+                ON CONFLICT (pc_id, module_id) DO UPDATE SET
+                    is_installed = TRUE,
+                    installed_version = $3,
+                    installed_at = NOW()
+            ''', pc_id, module_id, version)
+        return True
+    except:
+        return False
+
+
+async def uninstall_module_from_pc(pc_id: str, module_id: int) -> bool:
+    """Uninstall module from PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute('''
+                UPDATE pc_modules SET is_installed = FALSE 
+                WHERE pc_id = $1 AND module_id = $2
+            ''', pc_id, module_id)
+        return True
+    except:
+        return False
+
+
+# Version Management Functions
+async def get_current_version(version_type: str = "client") -> Optional[str]:
+    """Get current approved version from database."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            'SELECT version FROM versions WHERE version_type = $1 AND is_approved = TRUE ORDER BY created_at DESC LIMIT 1',
+            version_type
+        )
+    
+    return row['version'] if row else None
+
+
+async def add_version(version: str, version_type: str, file_path: str = None, file_hash: str = None,
+                     changelog: str = "", is_approved: bool = False, is_testing: bool = False, created_by: int = None):
+    """Add a new version."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO versions (version, version_type, file_path, file_hash, changelog, is_approved, is_testing, created_by)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (version) DO UPDATE SET
+                file_path = COALESCE($3, versions.file_path),
+                file_hash = COALESCE($4, versions.file_hash),
+                changelog = COALESCE($5, versions.changelog),
+                is_approved = $6,
+                is_testing = $7
+        ''', version, version_type, file_path, file_hash, changelog, is_approved, is_testing, created_by)
+
+
+async def approve_version(version: str, version_type: str):
+    """Approve a version for deployment."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute(
+            'UPDATE versions SET is_approved = TRUE WHERE version = $1 AND version_type = $2',
+            version, version_type
+        )
+
+
+async def get_pending_updates(pc_id: str) -> List[Dict]:
+    """Get pending updates for a PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    pc = await get_pc(pc_id)
+    if not pc:
+        return []
+    
+    is_test = pc.get('is_test_pc', False)
+    current_version = pc.get('current_version')
+    
+    async with pool.acquire() as conn:
+        if is_test:
+            # Test PCs get all versions
+            rows = await conn.fetch('''
+                SELECT * FROM versions 
+                WHERE version_type = 'client' 
+                AND (version != $1 OR $1 IS NULL)
+                ORDER BY created_at DESC
+            ''', current_version)
+        else:
+            # Regular PCs only get approved versions
+            rows = await conn.fetch('''
+                SELECT * FROM versions 
+                WHERE version_type = 'client' 
+                AND is_approved = TRUE 
+                AND (version != $1 OR $1 IS NULL)
+                ORDER BY created_at DESC
+            ''', current_version)
+    
+    return [dict(row) for row in rows]
+
+
+async def set_pc_version(pc_id: str, version: str, version_type: str = "client"):
+    """Set PC version and mark previous as not current."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        # Mark all previous versions as not current
+        await conn.execute('''
+            UPDATE pc_versions SET is_current = FALSE 
+            WHERE pc_id = $1 AND version_type = $2
+        ''', pc_id, version_type)
+        
+        # Add new version record
+        await conn.execute('''
+            INSERT INTO pc_versions (pc_id, version, version_type, is_current)
+            VALUES ($1, $2, $3, TRUE)
+            ON CONFLICT (pc_id, version, version_type) DO UPDATE SET is_current = TRUE, installed_at = NOW()
+        ''', pc_id, version, version_type)
+        
+        # Update PC table
+        await conn.execute('''
+            UPDATE pcs SET current_version = $1, last_update_check = NOW() WHERE pc_id = $2
+        ''', version, pc_id)
+
+
+async def get_pc_previous_version(pc_id: str, version_type: str = "client") -> Optional[str]:
+    """Get previous version for rollback."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('''
+            SELECT version FROM pc_versions 
+            WHERE pc_id = $1 AND version_type = $2 AND is_current = FALSE 
+            ORDER BY installed_at DESC LIMIT 1
+        ''', pc_id, version_type)
+    
+    return row['version'] if row else None
+
+
+async def rollback_pc_version(pc_id: str, from_version: str, to_version: str, version_type: str, reason: str):
+    """Rollback PC to previous version."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        # Log rollback
+        await conn.execute('''
+            INSERT INTO update_rollbacks (pc_id, from_version, to_version, version_type, rollback_reason)
+            VALUES ($1, $2, $3, $4, $5)
+        ''', pc_id, from_version, to_version, version_type, reason)
+        
+        # Set previous version as current
+        await set_pc_version(pc_id, to_version, version_type)
+
+
+async def set_test_pc(pc_id: str, is_test: bool):
+    """Mark PC as test PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    cache = db.get_cache()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('UPDATE pcs SET is_test_pc = $1 WHERE pc_id = $2', is_test, pc_id)
+    
+    await cache.delete(f"pc:{pc_id}")
+    await cache.delete("pcs:all")
+
+
+# Module Management Functions
+async def add_module(module_name: str, module_type: str, github_path: str = None, version: str = None,
+                    file_path: str = None, file_hash: str = None, is_compiled: bool = False,
+                    description: str = ""):
+    """Add a new module."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO modules (module_name, module_type, github_path, version, file_path, file_hash, is_compiled, description)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            ON CONFLICT (module_name) DO UPDATE SET
+                module_type = $2,
+                github_path = COALESCE($3, modules.github_path),
+                version = COALESCE($4, modules.version),
+                file_path = COALESCE($5, modules.file_path),
+                file_hash = COALESCE($6, modules.file_hash),
+                is_compiled = $7,
+                description = COALESCE($8, modules.description),
+                updated_at = NOW()
+        ''', module_name, module_type, github_path, version, file_path, file_hash, is_compiled, description)
+
+
+async def get_all_modules() -> List[Dict]:
+    """Get all modules."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        rows = await conn.fetch('SELECT * FROM modules ORDER BY created_at DESC')
+    
+    return [dict(row) for row in rows]
+
+
+async def get_module(module_id: int) -> Optional[Dict]:
+    """Get module by ID."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow('SELECT * FROM modules WHERE id = $1', module_id)
+    
+    return dict(row) if row else None
+
+
+async def install_module_on_pc(pc_id: str, module_id: int, version: str = None):
+    """Install module on PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('''
+            INSERT INTO pc_modules (pc_id, module_id, is_installed, installed_version, installed_at)
+            VALUES ($1, $2, TRUE, $3, NOW())
+            ON CONFLICT (pc_id, module_id) DO UPDATE SET
+                is_installed = TRUE,
+                installed_version = COALESCE($3, pc_modules.installed_version),
+                installed_at = NOW()
+        ''', pc_id, module_id, version)
+
+
+async def uninstall_module_from_pc(pc_id: str, module_id: int):
+    """Uninstall module from PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        await conn.execute('''
+            UPDATE pc_modules SET is_installed = FALSE WHERE pc_id = $1 AND module_id = $2
+        ''', pc_id, module_id)
+
+
+async def get_pc_modules(pc_id: str) -> List[Dict]:
+    """Get modules installed on PC."""
+    db = await get_db()
+    pool = db.get_pool()
+    
+    async with pool.acquire() as conn:
+        rows = await conn.fetch('''
+            SELECT m.*, pm.is_installed, pm.installed_version, pm.installed_at
+            FROM modules m
+            LEFT JOIN pc_modules pm ON m.id = pm.module_id AND pm.pc_id = $1
+            WHERE pm.is_installed = TRUE OR pm.pc_id IS NULL
+            ORDER BY m.module_name
+        ''', pc_id)
+    
+    return [dict(row) for row in rows]
