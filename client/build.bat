@@ -14,7 +14,8 @@ if %errorlevel%==0 (
     echo [*] Compiling with g++...
     echo.
     
-    g++ -std=c++17 -O2 -static -mwindows ^
+    g++ -std=c++17 -O2 -mwindows ^
+        -static-libgcc -static-libstdc++ ^
         -o agent.exe agent.cpp ^
         -lws2_32 -lwinhttp -lole32 -loleaut32 ^
         -lgdi32 -lgdiplus -lshlwapi -ladvapi32 ^
