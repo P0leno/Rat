@@ -1158,13 +1158,9 @@ private:
         return r;
     }
 
-    JSON cmd_open_url(const JSON& p) {
-        std::string url = p.get_string("url");
-        ShellExecuteA(0, "open", url.c_str(), 0, 0, SW_SHOW);
-        JSON r = JSON::object();
-        r["status"] = "Opened";
-        return r;
-    }
+
+
+
 
     JSON cmd_processes() {
         std::string output;
