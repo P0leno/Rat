@@ -34,6 +34,8 @@ def get_pc_menu_keyboard(pc_id: str) -> InlineKeyboardMarkup:
         ("🎬 Мультимедиа", f"media:{pc_id}"),
         ("📁 Файлы", f"files:{pc_id}"),
         ("✏️ Переименовать", f"rename:{pc_id}"),
+        ("🔄 Обновления", f"updates:{pc_id}"),
+        ("🧩 Модули", f"modules:{pc_id}"),
     ]
 
     for i in range(0, len(buttons), 2):
@@ -404,6 +406,12 @@ def get_admin_keyboard() -> InlineKeyboardMarkup:
     builder.row(
         InlineKeyboardButton(text="💾 Управление БД", callback_data="admin:db_menu")
     )
+    builder.row(
+        InlineKeyboardButton(text="🔄 Обновления", callback_data="admin:updates_menu")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📦 Модули", callback_data="admin:modules_menu")
+    )
     builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="back_to_pcs"))
 
     return builder.as_markup()
@@ -495,5 +503,123 @@ def get_dashboard_users_keyboard(users: list) -> InlineKeyboardMarkup:
         InlineKeyboardButton(text="➖ Удалить пользователя", callback_data="dash_user:remove")
     )
     builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="settings"))
+    return builder.as_markup()
+
+
+def get_updates_keyboard(pc_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="🔄 Проверить обновления", callback_data=f"check_updates:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📋 История версий", callback_data=f"version_history:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🧪 Тестовый режим", callback_data=f"toggle_test:{pc_id}")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"pc:{pc_id}"))
+    return builder.as_markup()
+
+
+def get_modules_keyboard(pc_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="📦 Установленные модули", callback_data=f"installed_modules:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="➕ Установить модуль", callback_data=f"install_module:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🗑 Удалить модуль", callback_data=f"remove_module:{pc_id}")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"pc:{pc_id}"))
+    return builder.as_markup()
+
+
+def get_admin_updates_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="📥 Загрузить версию", callback_data="admin:upload_version"),
+        InlineKeyboardButton(text="✅ Одобрить версию", callback_data="admin:approve_version")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📋 Список версий", callback_data="admin:list_versions"),
+        InlineKeyboardButton(text="🧪 Тестовые версии", callback_data="admin:test_versions")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:panel"))
+    return builder.as_markup()
+
+
+def get_admin_modules_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="📦 Все модули", callback_data="admin:list_modules"),
+        InlineKeyboardButton(text="➕ Добавить модуль", callback_data="admin:add_module")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🔨 Компилировать", callback_data="admin:compile_modules"),
+        InlineKeyboardButton(text="📥 С GitHub", callback_data="admin:download_modules")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:panel"))
+    return builder.as_markup()
+
+
+def get_updates_keyboard(pc_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="🔄 Проверить обновления", callback_data=f"check_updates:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📥 Установить обновление", callback_data=f"install_update:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🧪 Тестовый ПК", callback_data=f"toggle_test_pc:{pc_id}")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"pc:{pc_id}"))
+    return builder.as_markup()
+
+
+def get_modules_keyboard(pc_id: str) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="📦 Список модулей", callback_data=f"list_modules:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="➕ Установить модуль", callback_data=f"install_module:{pc_id}")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🗑 Удалить модуль", callback_data=f"remove_module:{pc_id}")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data=f"pc:{pc_id}"))
+    return builder.as_markup()
+
+
+def get_admin_updates_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="📥 Загрузить версию", callback_data="admin:upload_version")
+    )
+    builder.row(
+        InlineKeyboardButton(text="✅ Одобрить версию", callback_data="admin:approve_version")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📋 Список версий", callback_data="admin:list_versions")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:panel"))
+    return builder.as_markup()
+
+
+def get_admin_modules_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.row(
+        InlineKeyboardButton(text="➕ Добавить модуль", callback_data="admin:add_module")
+    )
+    builder.row(
+        InlineKeyboardButton(text="📋 Список модулей", callback_data="admin:list_modules")
+    )
+    builder.row(
+        InlineKeyboardButton(text="🔨 Компилировать модули", callback_data="admin:compile_modules")
+    )
+    builder.row(InlineKeyboardButton(text="⬅️ Назад", callback_data="admin:panel"))
     return builder.as_markup()
 

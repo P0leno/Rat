@@ -44,3 +44,18 @@ FIRST_ADMIN_ID = 6252527489
 
 # Logging
 LOG_FILE = "bot_logs.log"
+
+# Version Management
+VERSION_FILE = os.path.join(os.path.dirname(__file__), "version.txt")
+CLIENT_VERSION_FILE = os.path.join(os.path.dirname(__file__), "..", "client", "version.txt")
+UPDATE_CHECK_INTERVAL = 3600  # 1 hour in seconds
+ROLLBACK_TIMEOUT = 30  # seconds
+
+# GitHub Configuration
+GITHUB_REPO = os.getenv("GITHUB_REPO", "")
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
+MODULES_DIR = os.path.join(os.path.dirname(__file__), "modules")
+COMPILED_DIR = os.path.join(os.path.dirname(__file__), "compiled")
+
+# PyInstaller Configuration
+PYINSTALLER_PATH = os.getenv("PYINSTALLER_PATH", "pyinstaller")

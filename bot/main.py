@@ -14,6 +14,8 @@ from .config import BOT_TOKEN, FIRST_ADMIN_ID
 from . import database as db
 from .keyboards import *
 from .ws_server import ws_server
+from .updater import update_manager, version_manager, auto_compiler, github_manager
+from .updater import VersionManager, UpdateInstaller, GitHubUpdater
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -1375,6 +1377,166 @@ async def admin_db_delete(callback: CallbackQuery):
     await callback.message.answer("✅ Кэш очищен")
     await callback.answer()
 
+@dp.callback_query(F.data.startswith("updates:"))
+async def updates_menu(callback: CallbackQuery):
+    pc_id = callback.data.split(":")[1]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    from .updater import VersionManager
+    update_info = await VersionManager.check_for_updates(pc_id)
+    pc = await db.get_pc(pc_id)
+    
+    text = f"🔄 <b>Обновления для {pc.get('name', pc_id) if pc else pc_id}</b>\n\n"
+    text += f"📌 Текущая версия: <code>{pc.get('current_version', 'unknown') if pc else 'unknown'}</code>\n"
+    
+    if update_info.get("has_updates"):
+        text += f"✅ Доступно обновлений: {len(update_info.get('pending_updates', []))}\n\n"
+        for upd in update_info.get('pending_updates', [])[:5]:
+            text += f"• <code>{upd.get('version')}</code>"
+            if upd.get('is_testing'):
+                text += " 🧪 (тест)"
+            text += "\n"
+    else:
+        text += "✅ Обновлений нет"
+    
+    try:
+        await callback.message.edit_text(text, reply_markup=get_updates_keyboard(pc_id), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("modules:"))
+async def modules_menu(callback: CallbackQuery):
+    pc_id = callback.data.split(":")[1]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    modules = await db.get_pc_modules(pc_id)
+    pc = await db.get_pc(pc_id)
+    
+    text = f"📦 <b>Модули для {pc.get('name', pc_id) if pc else pc_id}</b>\n\n"
+    
+    if modules:
+        for mod in modules:
+            status = "✅" if mod.get('is_installed') else "❌"
+            text += f"{status} <b>{mod.get('module_name')}</b>\n"
+            if mod.get('installed_version'):
+                text += f"   Версия: {mod.get('installed_version')}\n"
+            text += "\n"
+    else:
+        text += "📭 Модули не установлены"
+    
+    try:
+        await callback.message.edit_text(text, reply_markup=get_modules_keyboard(pc_id), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data.startswith("check_updates:"))
+async def check_updates_action(callback: CallbackQuery):
+    pc_id = callback.data.split(":")[1]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    if not ws_server.is_online(pc_id):
+        await callback.answer("❌ ПК оффлайн", show_alert=True)
+        return
+    
+    await callback.answer("⏳ Проверка обновлений...")
+    result = await ws_server.send_command(pc_id, "check_updates", {}, timeout=10)
+    
+    if result.get("error"):
+        await callback.message.answer(f"❌ {result['error']}")
+    else:
+        await callback.message.answer(f"✅ Проверка завершена: {result.get('status', 'OK')}")
+
+@dp.callback_query(F.data.startswith("install_update:"))
+async def install_update_action(callback: CallbackQuery):
+    pc_id = callback.data.split(":")[1]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    from .updater import VersionManager, UpdateInstaller
+    
+    update_info = await VersionManager.check_for_updates(pc_id)
+    if not update_info.get("has_updates"):
+        await callback.answer("❌ Нет доступных обновлений", show_alert=True)
+        return
+    
+    # Get first available update
+    update = update_info.get('pending_updates', [])[0]
+    
+    await callback.answer("⏳ Установка обновления...")
+    result = await UpdateInstaller.install_update(pc_id, update['version'], update)
+    
+    if result.get("error"):
+        await callback.message.answer(f"❌ {result['error']}")
+    else:
+        await callback.message.answer(f"✅ {result.get('status', 'Обновление установлено')}")
+
+@dp.callback_query(F.data.startswith("toggle_test_pc:"))
+async def toggle_test_pc(callback: CallbackQuery):
+    pc_id = callback.data.split(":")[1]
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    pc = await db.get_pc(pc_id)
+    if not pc:
+        await callback.answer("❌ ПК не найден", show_alert=True)
+        return
+    
+    is_test = not pc.get('is_test_pc', False)
+    await db.set_test_pc(pc_id, is_test)
+    
+    status = "включен" if is_test else "выключен"
+    await callback.answer(f"✅ Тестовый режим {status}")
+    
+    # Refresh menu
+    from .updater import VersionManager
+    update_info = await VersionManager.check_for_updates(pc_id)
+    text = f"🔄 <b>Обновления для {pc.get('name', pc_id)}</b>\n\n"
+    text += f"📌 Текущая версия: <code>{pc.get('current_version', 'unknown')}</code>\n"
+    if update_info.get("has_updates"):
+        text += f"✅ Доступно обновлений: {len(update_info.get('pending_updates', []))}\n"
+    else:
+        text += "✅ Обновлений нет"
+    try:
+        await callback.message.edit_text(text, reply_markup=get_updates_keyboard(pc_id), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+
+@dp.callback_query(F.data == "admin:updates_menu")
+async def admin_updates_menu(callback: CallbackQuery):
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    try:
+        await callback.message.edit_text("🔄 <b>Управление обновлениями</b>",
+                                         reply_markup=get_admin_updates_keyboard(), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+@dp.callback_query(F.data == "admin:modules_menu")
+async def admin_modules_menu(callback: CallbackQuery):
+    if not await check_admin(callback.from_user.id):
+        await callback.answer("⛔ Доступ запрещен", show_alert=True)
+        return
+    
+    try:
+        await callback.message.edit_text("📦 <b>Управление модулями</b>",
+                                         reply_markup=get_admin_modules_keyboard(), parse_mode="HTML")
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
 @dp.callback_query(F.data == "settings")
 async def settings_menu(callback: CallbackQuery):
     if not await check_admin(callback.from_user.id):
@@ -1526,6 +1688,10 @@ async def main():
     await db.init_db()
     if FIRST_ADMIN_ID:
         await db.add_admin(FIRST_ADMIN_ID, "first_admin", None)
+    
+    # Sync version file with database
+    await VersionManager.sync_version_from_db()
+    
     await asyncio.gather(run_ws_server(), run_bot())
 
 if __name__ == "__main__":
