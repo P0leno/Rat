@@ -164,6 +164,20 @@ Rat/
 
 В этот раздел записываются все новые функции и исправленные ошибки.
 
+### [2026-01-09] Flask Web Dashboard
+*   ✅ **Migration**: Перенос дашборда с CustomTkinter на Flask + HTML/CSS.
+*   ✅ **Glass Effect**: CSS `backdrop-filter: blur()` для macOS эстетики.
+*   ✅ **Real-time**: SocketIO для обновлений статуса ПК в реальном времени.
+*   ✅ **Responsive**: Адаптивный дизайн для мобильных устройств.
+
+### [2026-01-07] Dashboard Implementation
+*   ✅ **Web Dashboard**: Реализован WebSocket сервер для панели управления.
+*   ✅ **Desktop App**: Создано Python приложение (`dashboard/main.py`) с GUI (CustomTkinter).
+*   ✅ **Security**: Внедрено шифрование AES-GCM для авторизации.
+*   ✅ **User Management**: Добавлено управление пользователями панели через Telegram бот.
+*   ✅ **Styling**: Обновлен дизайн дашборда (Dark Mode + Custom Accent).
+*   ✅ **Resources**: Добавлена поддержка фона в меню входа (`background.png`).
+
 ### [2026-01-06] Global Optimization
 *   ✅ **PostgreSQL Migration**: Полный переезд с SQLite на Postgres.
 *   ✅ **Redis Caching**: Внедрен кэш для статусов и настроек.

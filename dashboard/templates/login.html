@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Login</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="login-page">
+    <!-- Background Image -->
+    <div class="bg-image"></div>
+    
+    <!-- Glass Login Panel -->
+    <div class="login-panel">
+        <form method="POST" class="login-form">
+            <input 
+                type="text" 
+                name="ws_url" 
+                placeholder="WebSocket URL" 
+                value="ws://localhost:8765/dash"
+                class="input-field"
+            >
+            
+            <input 
+                type="text" 
+                name="username" 
+                placeholder="Username" 
+                class="input-field"
+                autocomplete="off"
+            >
+            
+            <input 
+                type="password" 
+                name="password" 
+                placeholder="Password" 
+                class="input-field"
+            >
+            
+            <input 
+                type="text" 
+                name="key" 
+                placeholder="Encryption Key (Hex)" 
+                class="input-field"
+                autocomplete="off"
+            >
+            
+            {% if error %}
+            <div class="error-message">{{ error }}</div>
+            {% endif %}
+            
+            <button type="submit" class="btn-primary">Продолжить</button>
+        </form>
+    </div>
+</body>
+</html>

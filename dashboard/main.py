@@ -5,6 +5,7 @@ import threading
 import sys
 import os
 from datetime import datetime
+from PIL import Image, ImageFilter, ImageEnhance
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import secrets
 
@@ -12,10 +13,10 @@ import secrets
 ctk.set_appearance_mode("Dark")
 
 # Colors
-COLOR_BG = "#1C1C1C"           # Main Window Background (Mac Dark)
+COLOR_BG = "#1d1d1d"           # Main Window Background (New)
 COLOR_FRAME = "#282828"        # Secondary Background
-COLOR_ACCENT = "#235ABE"       # Requested Blue
-COLOR_ACCENT_HOVER = "#1A428A" # Darker Blue
+COLOR_ACCENT = "#1663DE"       # Requested Blue (New)
+COLOR_ACCENT_HOVER = "#1250B5" # Darker Blue
 COLOR_TEXT = "#FFFFFF"
 COLOR_TEXT_SEC = "#AAAAAA"
 COLOR_SUCCESS = "#34C759"      # Mac Green
@@ -39,51 +40,183 @@ class DashboardApp(ctk.CTk):
         self.ws_thread = None
         self.connected = False
         self.pcs = {} # pc_id -> widget
+        self.bg_image_ref = None
+        self.bg_label = None
         
+        # Load background image
+        self.bg_path = os.path.join(os.path.dirname(__file__), "app", "resources", "background.png")
+        self.bg_pil = None
+        if os.path.exists(self.bg_path):
+            try:
+                self.bg_pil = Image.open(self.bg_path)
+            except Exception as e:
+                print(f"Failed to load background: {e}")
+
         # Grid layout
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(0, weight=1)
+        
+        # Handle resize for background
+        self.bind("<Configure>", self.on_resize)
 
         # Container for screens
         self.container = ctk.CTkFrame(self, fg_color="transparent")
-        self.container.grid(row=0, column=0, sticky="nsew", padx=20, pady=20)
+        self.container.grid(row=0, column=0, sticky="nsew", padx=0, pady=0) # Removed padding to let BG fill
         self.container.grid_columnconfigure(0, weight=1)
         self.container.grid_rowconfigure(0, weight=1)
 
         self.show_login_screen()
+        
+    def on_resize(self, event):
+        # Only handle resize of the main window (container)
+        if event.widget == self:
+            self.update_background()
+            
+    def update_background(self):
+        # 1. Update Main Background
+        win_w, win_h = self.winfo_width(), self.winfo_height()
+        if win_w < 10: return # Startup quirk
+
+        if self.bg_pil:
+            # Efficient resize for main BG
+            # Note: CTkImage handles scaling, but for our composite logic we need 'bg_resized' to match exactly.
+            # So we manually resize for both.
+            self.bg_resized = self.bg_pil.resize((win_w, win_h), Image.Resampling.LANCZOS)
+            bg_ctk = ctk.CTkImage(self.bg_resized, size=(win_w, win_h))
+            
+            if self.bg_label:
+                self.bg_label.configure(image=bg_ctk)
+                self.bg_label.image = bg_ctk
+            else:
+                 self.bg_label = ctk.CTkLabel(self.container, text="", image=bg_ctk)
+                 self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
+                 
+            # 2. Update Login Plate if visible
+            if hasattr(self, 'login_frame') and self.login_frame.winfo_ismapped():
+                self.update_login_plate(win_w, win_h)
+
+    def update_login_plate(self, win_w, win_h):
+        # Configuration
+        frame_width = 450
+        frame_height = 300 
+        corner_radius = 40 
+        
+        try:
+            # Calculate crop box
+            x = (win_w - frame_width) // 2
+            y = (win_h - frame_height) // 2
+            
+            if x < 0 or y < 0: return
+
+            # 1. Original Crop 
+            crop_orig = self.bg_resized.crop((x, y, x + frame_width, y + frame_height))
+            
+            # 2. Blurred version
+            blur = crop_orig.filter(ImageFilter.GaussianBlur(25))
+            
+            # Darken
+            enhancer = ImageEnhance.Brightness(blur)
+            darkened = enhancer.enhance(0.5) 
+
+            # 3. Mask for rounded corners
+            mask = Image.new("L", (frame_width, frame_height), 0)
+            from PIL import ImageDraw
+            draw = ImageDraw.Draw(mask)
+            # 180 = ~70% opaque
+            draw.rounded_rectangle((0, 0, frame_width, frame_height), radius=corner_radius, fill=180)
+            
+            # 4. Composite
+            final_plate = Image.composite(darkened, crop_orig, mask)
+            
+            plate_img = ctk.CTkImage(final_plate, size=(frame_width, frame_height))
+            
+            if hasattr(self, 'login_bg'):
+                self.login_bg.configure(image=plate_img)
+                self.login_bg.image = plate_img 
+            else:
+                self.login_bg = ctk.CTkLabel(self.container, text="", image=plate_img, fg_color="transparent")
+                self.login_bg.place(relx=0.5, rely=0.5, anchor="center")
+                self.login_frame.lift()
+                
+        except Exception as e:
+            print(f"Plate Update Error: {e}")
+            self.login_frame.configure(fg_color="#2B2B2B", corner_radius=corner_radius)
+
+    def check_init(self):
+        # Retry until window has size
+        win_w, win_h = self.winfo_width(), self.winfo_height()
+        if win_w > 100:
+             print(f"Window Init Size: {win_w}x{win_h}")
+             if self.bg_pil:
+                 print("Background Image Loaded. Updating...")
+                 self.update_background()
+                 # Force plate update (winfo_ismapped may be False initially)
+                 self.update_login_plate(win_w, win_h)
+                 if hasattr(self, 'login_frame'):
+                     self.login_frame.configure(fg_color="transparent")
+             else:
+                 print("Background Image NOT Loaded.")
+        else:
+             self.after(100, self.check_init)
 
     def show_login_screen(self):
         self.clear_container()
         
-        self.login_frame = ctk.CTkFrame(self.container, fg_color=COLOR_FRAME, corner_radius=15, border_width=1, border_color="#333333")
+        # Init background placeholder if needed
+        if not self.bg_label:
+            self.bg_label = ctk.CTkLabel(self.container, text="", fg_color="black") # Black while loading
+            self.bg_label.place(x=0, y=0, relwidth=1, relheight=1)
+
+        # Create transparent frame structure
+        frame_width = 450
+        frame_height = 300 
+        
+        # Placeholder for the glass image
+        self.login_bg = ctk.CTkLabel(self.container, text="", fg_color="transparent")
+        self.login_bg.place(relx=0.5, rely=0.5, anchor="center")
+
+        # Actual content frame (Invisible container for inputs)
+        self.login_frame = ctk.CTkFrame(self.container, width=frame_width, height=frame_height,
+                                      fg_color="#2B2B2B", corner_radius=40, border_width=0) # Start visible fallback
         self.login_frame.place(relx=0.5, rely=0.5, anchor="center")
+        
+        self.login_frame.grid_propagate(False) 
+        self.login_frame.pack_propagate(False)
+        
+        # Delayed init to ensure size for blur
+        self.after(100, self.check_init)
 
-        ctk.CTkLabel(self.login_frame, text="Dashboard Login", font=self.font_header, text_color=COLOR_TEXT).pack(pady=(40, 30), padx=60)
+        # Content
+        content_frame = ctk.CTkFrame(self.login_frame, fg_color="transparent")
+        content_frame.pack(fill="both", expand=True, padx=40, pady=40)
+        
+        # Thinner inputs (height=28)
+        self.entry_url = self.create_entry(content_frame, "WebSocket URL", "ws://localhost:8765/dash")
+        self.entry_url.pack(pady=6, fill="x")
 
-        self.entry_url = self.create_entry(self.login_frame, "WebSocket URL", "ws://localhost:8765/dash")
-        self.entry_url.pack(pady=10)
+        self.entry_user = self.create_entry(content_frame, "Username")
+        self.entry_user.pack(pady=6, fill="x")
 
-        self.entry_user = self.create_entry(self.login_frame, "Username")
-        self.entry_user.pack(pady=10)
+        self.entry_pass = self.create_entry(content_frame, "Password", show="*")
+        self.entry_pass.pack(pady=6, fill="x")
 
-        self.entry_pass = self.create_entry(self.login_frame, "Password", show="*")
-        self.entry_pass.pack(pady=10)
+        self.entry_key = self.create_entry(content_frame, "Encryption Key (Hex)")
+        self.entry_key.pack(pady=6, fill="x")
 
-        self.entry_key = self.create_entry(self.login_frame, "Encryption Key (Hex)")
-        self.entry_key.pack(pady=10)
+        self.lbl_status = ctk.CTkLabel(content_frame, text="", text_color=COLOR_ERROR, font=self.font_small, anchor="w")
+        self.lbl_status.pack(pady=(5, 0), fill="x")
 
-        self.btn_connect = ctk.CTkButton(self.login_frame, text="Connect", command=self.connect, 
+        # "Продолжить" Button
+        # Smaller as requested
+        self.btn_connect = ctk.CTkButton(self.login_frame, text="Продолжить", command=self.connect, 
                                        fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOVER,
-                                       font=self.font_bold, height=40, width=280, corner_radius=8)
-        self.btn_connect.pack(pady=(30, 10))
-
-        self.lbl_status = ctk.CTkLabel(self.login_frame, text="", text_color=COLOR_ERROR, font=self.font_small)
-        self.lbl_status.pack(pady=(0, 30))
+                                       font=self.font_main, height=28, width=100, corner_radius=6)
+        self.btn_connect.place(relx=1.0, rely=1.0, anchor="se", x=-30, y=-30)
         
     def create_entry(self, parent, placeholder, default=None, show=None):
-        entry = ctk.CTkEntry(parent, placeholder_text=placeholder, width=280, height=40,
-                           fg_color="#333333", border_color="#404040", text_color=COLOR_TEXT,
-                           placeholder_text_color="#888888", font=self.font_main, corner_radius=8)
+        entry = ctk.CTkEntry(parent, placeholder_text=placeholder, height=28, # Thinner
+                           fg_color="#1E1E1E", border_color="#333333", text_color=COLOR_TEXT,
+                           placeholder_text_color="#666666", font=("SF Pro Display", 13), corner_radius=6)
         if default: entry.insert(0, default)
         if show: entry.configure(show=show)
         return entry

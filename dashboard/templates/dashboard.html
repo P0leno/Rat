@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAT Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+</head>
+
+<body class="dashboard-page">
+    <!-- Header -->
+    <header class="header">
+        <h1>Connected Devices</h1>
+        <div class="user-badge">
+            <span>👤 {{ username }}</span>
+            <a href="{{ url_for('logout') }}" class="logout-btn">Выход</a>
+        </div>
+    </header>
+
+    <!-- Table Header -->
+    <div class="table-header">
+        <div class="col col-icon"></div>
+        <div class="col col-status">Status</div>
+        <div class="col col-name">Device Name</div>
+        <div class="col col-ip">IP Address</div>
+        <div class="col col-os">Operating System</div>
+        <div class="col col-last">Last Seen</div>
+    </div>
+
+    <!-- PC List -->
+    <div class="pc-list" id="pcList">
+        {% for pc_id, pc in pcs.items() %}
+        <div class="pc-row" data-pc-id="{{ pc.pc_id }}">
+            <div class="col col-icon">🖥</div>
+            <div class="col col-status">
+                <span class="status-dot {{ 'online' if pc.is_online else 'offline' }}"></span>
+                <span class="status-text">{{ 'Online' if pc.is_online else 'Offline' }}</span>
+            </div>
+            <div class="col col-name">{{ pc.name or pc.pc_id }}</div>
+            <div class="col col-ip">{{ pc.ip_address }}</div>
+            <div class="col col-os">{{ pc.os_info }}</div>
+            <div class="col col-last">{{ pc.last_online }}</div>
+        </div>
+        {% else %}
+        <div class="empty-state" id="emptyState">
+            <p>No devices connected</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <script>
+        const socket = io();
+
+        socket.on('connect', function () {
+            console.log('Connected to dashboard');
+            socket.emit('get_pcs');
+        });
+
+        socket.on('pc_online', function (pc) {
+            updateOrAddPC(pc, true);
+        });
+
+        socket.on('pc_offline', function (data) {
+            updatePCStatus(data.pc_id, false);
+        });
+
+        socket.on('pcs_list', function (data) {
+            data.pcs.forEach(pc => updateOrAddPC(pc, pc.is_online));
+        });
+
+        function updateOrAddPC(pc, isOnline) {
+            const list = document.getElementById('pcList');
+            const emptyState = document.getElementById('emptyState');
+            if (emptyState) emptyState.remove();
+
+            let row = document.querySelector(`[data-pc-id="${pc.pc_id}"]`);
+
+            if (!row) {
+                row = document.createElement('div');
+                row.className = 'pc-row';
+                row.dataset.pcId = pc.pc_id;
+                list.appendChild(row);
+            }
+
+            row.innerHTML = `
+                <div class="col col-icon">🖥</div>
+                <div class="col col-status">
+                    <span class="status-dot ${isOnline ? 'online' : 'offline'}"></span>
+                    <span class="status-text">${isOnline ? 'Online' : 'Offline'}</span>
+                </div>
+                <div class="col col-name">${pc.name || pc.pc_id}</div>
+                <div class="col col-ip">${pc.ip_address || 'Unknown'}</div>
+                <div class="col col-os">${pc.os_info || ''}</div>
+                <div class="col col-last">${pc.last_online || 'Now'}</div>
+            `;
+        }
+
+        function updatePCStatus(pcId, isOnline) {
+            const row = document.querySelector(`[data-pc-id="${pcId}"]`);
+            if (row) {
+                const dot = row.querySelector('.status-dot');
+                const text = row.querySelector('.status-text');
+                dot.className = `status-dot ${isOnline ? 'online' : 'offline'}`;
+                text.textContent = isOnline ? 'Online' : 'Offline';
+            }
+        }
+    </script>
+</body>
+
+</html>
