@@ -6,8 +6,8 @@ from datetime import datetime
 from typing import Dict, Optional
 import hashlib
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from .config import WS_HOST, WS_PORT
-from . import database as db
+from config import WS_HOST, WS_PORT
+import database as db
 
 class WebSocketServer:
     def __init__(self):
@@ -313,7 +313,7 @@ class WebSocketServer:
                 await db.set_pc_version(check_pc_id, client_version)
             
             # Check for pending updates
-            from .updater import VersionManager
+            from updater import VersionManager
             update_info = await VersionManager.check_for_updates(check_pc_id)
             
             if update_info.get("has_updates") and websocket:

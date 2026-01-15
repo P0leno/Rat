@@ -1,6 +1,10 @@
 import asyncio
 import logging
-import base64
+import os
+import json
+import uuid
+import html
+from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, CallbackQuery, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.filters import Command
@@ -10,12 +14,12 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from .config import BOT_TOKEN, FIRST_ADMIN_ID
-from . import database as db
-from .keyboards import *
-from .ws_server import ws_server
-from .updater import update_manager, version_manager, auto_compiler, github_manager
-from .updater import VersionManager, UpdateInstaller, GitHubUpdater
+from config import BOT_TOKEN, FIRST_ADMIN_ID
+import database as db
+from keyboards import *
+from ws_server import ws_server
+from updater import update_manager, version_manager, auto_compiler, github_manager
+from updater import VersionManager, UpdateManager, GitHubManager
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -839,17 +843,21 @@ async def execute_command(callback: CallbackQuery):
 
     elif command == "full_report":
         report = result.get("report", "Нет данных")
+        report = html.escape(report)
         await callback.message.answer(f"📋 <b>Полный отчёт:</b>\n<pre>{report[:4000]}</pre>",
                                        parse_mode="HTML", reply_markup=get_back_keyboard(pc_id, "security"))
 
     elif command == "clipboard_get":
         text = result.get("text", "Буфер пуст")
+        text = html.escape(text)
         await callback.message.answer(f"📋 <b>Буфер обмена:</b>\n<pre>{text[:4000]}</pre>",
                                        parse_mode="HTML", reply_markup=get_back_keyboard(pc_id, "clipboard"))
 
     elif command == "list_dir":
         files = result.get("files", "Нет данных")
         path = result.get("path", "")
+        files = html.escape(files)
+        path = html.escape(path)
         await callback.message.answer(f"📂 <b>Содержимое:</b> <code>{path}</code>\n<pre>{files[:4000]}</pre>",
                                        parse_mode="HTML", reply_markup=get_back_keyboard(pc_id, "files"))
 
@@ -1384,16 +1392,19 @@ async def updates_menu(callback: CallbackQuery):
         await callback.answer("⛔ Доступ запрещен", show_alert=True)
         return
     
-    from .updater import VersionManager
-    update_info = await VersionManager.check_for_updates(pc_id)
+    from updater import update_manager
     pc = await db.get_pc(pc_id)
+    current_version = pc.get('current_version', 'unknown') if pc else 'unknown'
+    update_info = await update_manager.check_for_updates(pc_id, current_version)
     
     text = f"🔄 <b>Обновления для {pc.get('name', pc_id) if pc else pc_id}</b>\n\n"
     text += f"📌 Текущая версия: <code>{pc.get('current_version', 'unknown') if pc else 'unknown'}</code>\n"
     
-    if update_info.get("has_updates"):
-        text += f"✅ Доступно обновлений: {len(update_info.get('pending_updates', []))}\n\n"
-        for upd in update_info.get('pending_updates', [])[:5]:
+    pending_updates = update_info if isinstance(update_info, list) else []
+    
+    if pending_updates:
+        text += f"✅ Доступно обновлений: {len(pending_updates)}\n\n"
+        for upd in pending_updates[:5]:
             text += f"• <code>{upd.get('version')}</code>"
             if upd.get('is_testing'):
                 text += " 🧪 (тест)"
@@ -1461,19 +1472,35 @@ async def install_update_action(callback: CallbackQuery):
         await callback.answer("⛔ Доступ запрещен", show_alert=True)
         return
     
-    from .updater import VersionManager, UpdateInstaller
+    # from .updater import VersionManager, UpdateInstaller
     
-    update_info = await VersionManager.check_for_updates(pc_id)
-    if not update_info.get("has_updates"):
+    pc = await db.get_pc(pc_id)
+    current_version = pc.get('current_version', '1.0.0') if pc else '1.0.0'
+    
+    update_info = await update_manager.check_for_updates(pc_id, current_version)
+    if not update_info:
         await callback.answer("❌ Нет доступных обновлений", show_alert=True)
         return
     
     # Get first available update
-    update = update_info.get('pending_updates', [])[0]
+    update = update_info[0]
     
     await callback.answer("⏳ Установка обновления...")
-    result = await UpdateInstaller.install_update(pc_id, update['version'], update)
     
+    # Send update command to agent
+    cmd_result = await ws_server.send_command(pc_id, "update", {
+        "url": update['file_path'], 
+        "version": update['version'],
+        "hash": update.get('file_hash', '')
+    })
+    
+    if cmd_result and cmd_result.get("error"):
+         result = {"error": cmd_result["error"]}
+    else:
+         # Update DB record
+         await update_manager.install_update(pc_id, update['version'], "client", update['file_path'])
+         result = {"status": "Команда обновления отправлена"}
+
     if result.get("error"):
         await callback.message.answer(f"❌ {result['error']}")
     else:
@@ -1695,7 +1722,7 @@ async def main():
     await asyncio.gather(run_ws_server(), run_bot())
 
 if __name__ == "__main__":
-        print("""
+    print("""
                                 d8b           
                       d8P   88P           
                    d888888Pd88            

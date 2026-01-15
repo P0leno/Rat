@@ -1,29 +1,15 @@
 import os
 
 # Telegram Bot
-BOT_TOKEN = os.getenv("BOT_TOKEN", "7580573543:AAGh4PUew4b1Lbso2jOgXrMe_j9uDtg1mc8")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "8343171251:AAEAMDukFhnppMcP04rpZGQfnFfZGnt7OLE")
 
 # WebSocket Server
 WS_HOST = os.getenv("WS_HOST", "0.0.0.0")
 WS_PORT = int(os.getenv("WS_PORT", "8765"))
 
-# PostgreSQL Database
-DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = int(os.getenv("DB_PORT", "5432"))
-DB_NAME = os.getenv("DB_NAME", "rat_db")
-DB_USER = os.getenv("DB_USER", "rat_user")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "rat_password")
-DB_POOL_MIN = int(os.getenv("DB_POOL_MIN", "10"))
-DB_POOL_MAX = int(os.getenv("DB_POOL_MAX", "100"))
-
-# Legacy SQLite path (for migration)
-DB_PATH = os.path.join(os.path.dirname(__file__), "database.db")
-
-# Redis Cache
-REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
-REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
-REDIS_DB = int(os.getenv("REDIS_DB", "0"))
-REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", None)
+# Database - SQLite
+DB_NAME = os.getenv("DB_NAME", "database.db")
+DB_PATH = os.path.join(os.path.dirname(__file__), DB_NAME)
 
 # Cache TTL (seconds)
 CACHE_TTL_PC_STATUS = 10

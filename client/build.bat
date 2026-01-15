@@ -1,12 +1,29 @@
 @echo off
-set MINGW=C:\Users\SystemX\Downloads\winlibs-x86_64-posix-seh-gcc-15.2.0-mingw-w64ucrt-13.0.0-r5\mingw64
+set MINGW=C:\Users\SystemX\Documents\mingw64
 set PATH=%MINGW%\bin;%PATH%
 chcp 65001 >nul
-title RAT Agent Compiler
+title Agent Compiler
 
 echo ══════════════════════════════════════════════════
-echo   RAT Agent C++ Compiler
+echo   Agent C++ Compiler
 echo ══════════════════════════════════════════════════
+echo.
+
+:: Ask for build mode
+echo Выберите режим сборки:
+echo   1. Release (консоль скрыта)
+echo   2. Dev (консоль видна)
+echo.
+set /p BUILD_MODE="Введите номер [1/2]: "
+
+set EXTRA_FLAGS=
+if "%BUILD_MODE%"=="1" (
+    set EXTRA_FLAGS=-DRELEASE_BUILD -mwindows
+    echo [*] Режим: Release (консоль скрыта)
+) else (
+    set EXTRA_FLAGS=
+    echo [*] Режим: Dev (консоль видна)
+)
 echo.
 
 :: Check for g++ (MinGW)
@@ -14,14 +31,12 @@ where g++ >nul 2>&1
 if %errorlevel%==0 (
     echo [+] Found MinGW g++
     echo [*] Compiling with g++...
-    echo.
-    
-    g++ -std=c++17 -O2 -mwindows ^
-        -static-libgcc -static-libstdc++ ^
-        -o agent.exe agent.cpp ^
-        -lws2_32 -lwinhttp -lole32 -loleaut32 ^
-        -lgdi32 -lgdiplus -lshlwapi -ladvapi32 ^
-        -lcrypt32 -lbcrypt -lshell32 -luuid -lpsapi
+
+    :: Kill existing agent if running
+    taskkill /F /IM agent.exe >nul 2>&1
+
+    :: Compile
+    g++ -static -std=c++17 %EXTRA_FLAGS% -o agent.exe agent.cpp -lws2_32 -lwinhttp -lole32 -loleaut32 -lgdi32 -lgdiplus -lshlwapi -ladvapi32 -lcrypt32 -lbcrypt -lshell32 -luuid -lwinmm -lpsapi
     
     if %errorlevel%==0 (
         echo.
@@ -42,7 +57,10 @@ if %errorlevel%==0 (
     echo [*] Compiling with MSVC...
     echo.
     
-    cl /std:c++17 /O2 /EHsc /Fe:agent.exe agent.cpp ^
+    set MSVC_EXTRA=
+    if "%BUILD_MODE%"=="1" set MSVC_EXTRA=/DRELEASE_BUILD
+    
+    cl /std:c++17 /O2 /EHsc %MSVC_EXTRA% /Fe:agent.exe agent.cpp ^
         ws2_32.lib winhttp.lib ole32.lib oleaut32.lib ^
         gdi32.lib gdiplus.lib shlwapi.lib advapi32.lib ^
         crypt32.lib bcrypt.lib shell32.lib uuid.lib psapi.lib ^

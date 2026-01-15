@@ -12,11 +12,11 @@ import zipfile
 import shutil
 from pathlib import Path
 from typing import Optional, Dict, List
-from .config import (
+from config import (
     GITHUB_REPO, GITHUB_TOKEN, MODULES_DIR, COMPILED_DIR,
     VERSION_FILE, CLIENT_VERSION_FILE, PYINSTALLER_PATH
 )
-from . import database as db
+import database as db
 
 
 class VersionManager:
@@ -67,8 +67,30 @@ class VersionManager:
             elif t1 > t2:
                 return 1
             return 0
+            return 0
         except:
             return 0
+
+    @staticmethod
+    async def sync_version_from_db():
+        """Sync client version from file to database."""
+        try:
+            # Read local client version file
+            client_ver = VersionManager.read_version(CLIENT_VERSION_FILE)
+            
+            # Check if in DB
+            db_ver = await db.get_version(client_ver, "client")
+            if not db_ver:
+                 # Add to DB as approved
+                 await db.add_version(
+                     version=client_ver, 
+                     version_type="client", 
+                     is_approved=True,
+                     changelog="Initial sync from storage"
+                 )
+                 print(f"Synced client version {client_ver} to DB")
+        except Exception as e:
+            print(f"Error syncing version: {e}")
 
 
 class GitHubManager:

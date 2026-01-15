@@ -4,5 +4,5 @@ echo Installing dependencies...
 python -m pip install -r requirements.txt
 echo.
 echo Starting bot...
-python bot.py
+python main.py
 pause
