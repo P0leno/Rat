@@ -1,4 +1,6 @@
 @echo off
+set MINGW=C:\Users\SystemX\Downloads\winlibs-x86_64-posix-seh-gcc-15.2.0-mingw-w64ucrt-13.0.0-r5\mingw64
+set PATH=%MINGW%\bin;%PATH%
 chcp 65001 >nul
 title RAT Agent Compiler
 

@@ -482,7 +482,7 @@ std::vector<unsigned char> capture_screenshot() {
     
     IStream* stream = nullptr;
     CreateStreamOnHGlobal(nullptr, TRUE, &stream);
-    bitmap.Save(stream, &pngClsid);
+    bitmap.Save(stream, &pngClsid, nullptr);
     
     STATSTG stat;
     stream->Stat(&stat, STATFLAG_NONAME);
