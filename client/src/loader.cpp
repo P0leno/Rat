@@ -32,7 +32,7 @@ namespace fs = std::filesystem;
 #endif
 
 // Configuration
-const std::string HOST = "192.168.1.10";
+const std::string HOST = "192.168.1.215";
 const int PORT = 8080;
 const std::string AGENT_FILENAME = "agent.py";
 

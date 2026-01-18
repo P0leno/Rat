@@ -14,7 +14,7 @@ set GCC=C:\Users\SystemX\Documents\mingw64\bin\g++.exe
 REM Ask for build mode
 echo Select build mode:
 echo   1. Release (hidden window, encrypted scripts)
-echo   2. Dev (console window, logs enabled)
+echo   2. Dev (console window, plain scripts)
 echo.
 set /p MODE="Enter choice (1 or 2): "
 
@@ -33,6 +33,7 @@ if "%MODE%"=="2" (
 REM Create directories
 if not exist %BUILD% mkdir %BUILD%
 if not exist %AGENTS% mkdir %AGENTS%
+if not exist %AGENTS%\modules mkdir %AGENTS%\modules
 
 echo.
 echo ==========================================
@@ -43,18 +44,21 @@ if %ERRORLEVEL% NEQ 0 goto :error
 
 echo.
 echo ==========================================
-echo  Encrypting and copying Python modules...
+echo  Processing Python scripts...
 echo ==========================================
 
-REM Encrypt Python files using simple XOR before copying
-python -c "import os, sys; key=b'iausdfgawiIUIII'; [open(os.path.join('%AGENTS%',f),'wb').write(bytes([b^key[i%%len(key)] for i,b in enumerate(open(os.path.join('.',f),'rb').read())])) for f in ['agent.py']+[f for f in os.listdir('modules') if f.endswith('.py')]]" 2>nul
-
-if %ERRORLEVEL% NEQ 0 (
-    echo [!] Python encryption failed, copying plain files...
+if "%MODE%"=="2" (
+    echo [DEV] Copying plain files...
     copy /Y agent.py %AGENTS%\
-    copy /Y modules\*.py %AGENTS%\
+    copy /Y modules\*.py %AGENTS%\modules\
 ) else (
-    echo [+] Python files encrypted and copied
+    echo [RELEASE] Encrypting and obfuscating...
+    python obfuscate.py . %AGENTS%
+    if %ERRORLEVEL% NEQ 0 (
+        echo [!] Obfuscation failed, copying plain...
+        copy /Y agent.py %AGENTS%\
+        copy /Y modules\*.py %AGENTS%\modules\
+    )
 )
 
 echo.
@@ -63,7 +67,8 @@ echo  BUILD COMPLETE! [%BUILD_TYPE%]
 echo ==========================================
 echo.
 echo Loader: %BUILD%\mig.exe
-echo Modules: %AGENTS%\*.py
+echo Agent: %AGENTS%\agent.py
+echo Modules: %AGENTS%\modules\
 goto :end
 
 :error

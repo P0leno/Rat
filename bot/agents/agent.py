@@ -49,7 +49,7 @@ def get_auth_token() -> str:
     return encrypt_message(AUTH_PHRASE)
 
 # Configuration
-WS_HOST = "127.0.0.1"
+WS_HOST = "192.168.1.215"
 WS_PORT = 8765
 HTTP_PORT = 8080
 SVC_NAME = "AdobeUpdateService"
