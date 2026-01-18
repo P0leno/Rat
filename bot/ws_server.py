@@ -8,6 +8,7 @@ import hashlib
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from config import WS_HOST, WS_PORT
 import database as db
+import remka_crypto
 
 class WebSocketServer:
     def __init__(self):
@@ -61,7 +62,9 @@ class WebSocketServer:
         self.pending_responses[message_id] = future
 
         try:
-            await self.clients[pc_id].send(json.dumps(message))
+            # Encrypt message before sending
+            encrypted_msg = remka_crypto.encrypt_message(json.dumps(message))
+            await self.clients[pc_id].send(encrypted_msg)
             result = await asyncio.wait_for(future, timeout=timeout)
             return result
         except asyncio.TimeoutError:
@@ -163,7 +166,27 @@ class WebSocketServer:
             
             try:
                 async for message in websocket:
-                    pass
+                    try:
+                        data = json.loads(message)
+                        if data.get('type') == 'dashboard_command':
+                            # Forward command to agent
+                            pc_id = data.get('pc_id')
+                            cmd_id = data.get('id')
+                            command = data.get('command')
+                            params = data.get('params', {})
+                            
+                            print(f"[Dashboard] Command {command} for {pc_id}")
+                            result = await self.send_command(pc_id, command, params, timeout=120)
+                            
+                            await websocket.send(json.dumps({
+                                "type": "command_result",
+                                "id": cmd_id,
+                                "result": result
+                            }))
+                    except json.JSONDecodeError:
+                        pass
+                    except Exception as e:
+                        print(f"[Dashboard] Command error: {e}")
             finally:
                 if websocket in self.dashboards:
                     self.dashboards.remove(websocket)
@@ -181,7 +204,14 @@ class WebSocketServer:
 
         try:
             raw = await asyncio.wait_for(websocket.recv(), timeout=10)
-            data = json.loads(raw)
+            
+            # Try to decrypt (agent messages are encrypted)
+            decrypted = remka_crypto.decrypt_message(raw)
+            if decrypted:
+                data = json.loads(decrypted)
+            else:
+                # Fallback for unencrypted messages (dashboard, etc)
+                data = json.loads(raw)
 
             if data.get("type") == "check":
                 check_pc_id = data.get("pc_id")
@@ -196,7 +226,6 @@ class WebSocketServer:
                 existing = await db.pc_exists(pc_id)
 
                 await self.register(websocket, pc_id, pc_info)
-                await websocket.send(json.dumps({"status": "registered", "new": not existing}))
 
                 if not existing:
                     print(f"[*] New PC added to database: {pc_id}")
@@ -205,7 +234,12 @@ class WebSocketServer:
 
                 async for message in websocket:
                     try:
-                        data = json.loads(message)
+                        # Decrypt incoming agent messages
+                        decrypted_msg = remka_crypto.decrypt_message(message)
+                        if decrypted_msg:
+                            data = json.loads(decrypted_msg)
+                        else:
+                            data = json.loads(message)
                         await self.process_message(pc_id, data, websocket)
                     except json.JSONDecodeError:
                         pass
@@ -222,12 +256,19 @@ class WebSocketServer:
 
     async def process_message(self, pc_id: str, data: dict, websocket=None):
         msg_type = data.get("type", "response")
+        print(f"[DEBUG] process_message: type={msg_type}, data keys={list(data.keys())}")
 
         if msg_type == "response":
             msg_id = data.get("id")
+            print(f"[DEBUG] Response received: id={msg_id}")
+            print(f"[DEBUG] Pending responses: {list(self.pending_responses.keys())}")
             if msg_id and msg_id in self.pending_responses:
+                print(f"[DEBUG] Found matching pending response!")
                 if not self.pending_responses[msg_id].done():
                     self.pending_responses[msg_id].set_result(data.get("result", {}))
+                    print(f"[DEBUG] Result set successfully")
+            else:
+                print(f"[DEBUG] No matching pending response found!")
 
         elif msg_type == "register":
             pc_info = data.get("info", {})

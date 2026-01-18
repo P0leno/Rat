@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Desktop - {{ pc.name }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0d0d12;
+            --glass-bg: rgba(18, 18, 25, 0.85);
+            /* Darker for windows */
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --accent: #5865f2;
+            --text: #e4e4e7;
+            --font: 'Inter', sans-serif;
+            --taskbar-height: 48px;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: var(--font);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            background: url("{{ url_for('static', filename='images/background.png') }}") center/cover no-repeat;
+            user-select: none;
+        }
+
+        /* Desktop Area */
+        .desktop-area {
+            height: calc(100vh - var(--taskbar-height));
+            position: relative;
+            padding: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, 100px);
+            grid-auto-rows: 100px;
+            gap: 10px;
+            align-content: start;
+        }
+
+        .desktop-icon {
+            width: 90px;
+            height: 90px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+        }
+
+        .desktop-icon:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .icon-img {
+            font-size: 32px;
+            margin-bottom: 5px;
+        }
+
+        .icon-name {
+            font-size: 12px;
+            text-align: center;
+        }
+
+        /* Taskbar */
+        .taskbar {
+            height: var(--taskbar-height);
+            background: rgba(10, 10, 15, 0.9);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid var(--glass-border);
+            display: flex;
+            align-items: center;
+            padding: 0 10px;
+            gap: 10px;
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            z-index: 1000;
+        }
+
+        .start-btn {
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 20px;
+        }
+
+        .start-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .task-list {
+            flex: 1;
+            display: flex;
+            gap: 4px;
+        }
+
+        .task-item {
+            padding: 0 15px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.05);
+            border-bottom: 2px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 12px;
+            max-width: 150px;
+        }
+
+        .task-item:hover {
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .task-item.active {
+            background: rgba(255, 255, 255, 0.1);
+            border-bottom-color: var(--accent);
+        }
+
+        .tray {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        /* Start Menu */
+        .start-menu {
+            position: fixed;
+            bottom: calc(var(--taskbar-height) + 10px);
+            left: 10px;
+            width: 350px;
+            height: 500px;
+            background: rgba(18, 18, 25, 0.95);
+            backdrop-filter: blur(20px);
+            border: 1px solid var(--glass-border);
+            border-radius: 8px;
+            display: none;
+            flex-direction: column;
+            padding: 20px;
+            z-index: 2000;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+        }
+
+        .start-menu.visible {
+            display: flex;
+        }
+
+        .start-header {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--glass-border);
+        }
+
+        .app-list {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            overflow-y: auto;
+        }
+
+        .menu-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .menu-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Window Manager */
+        .window {
+            position: absolute;
+            background: var(--glass-bg);
+            backdrop-filter: blur(25px);
+            border: 1px solid var(--glass-border);
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            min-width: 300px;
+            min-height: 200px;
+            color: var(--text);
+        }
+
+        .window-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border-bottom: 1px solid var(--glass-border);
+            cursor: default;
+        }
+
+        .window-title {
+            font-size: 12px;
+            pointer-events: none;
+        }
+
+        .window-controls button {
+            background: none;
+            border: none;
+            color: rgba(255, 255, 255, 0.6);
+            padding: 0 6px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .window-controls button:hover {
+            color: white;
+        }
+
+        .window-controls button.close:hover {
+            color: #ff6b6b;
+        }
+
+        .window-content {
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .resize-handle {
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 15px;
+            height: 15px;
+            cursor: se-resize;
+        }
+
+        /* Utils from Dashboard CSS */
+        .file-toolbar {
+            display: flex;
+            gap: 8px;
+            padding: 8px;
+            background: rgba(0, 0, 0, 0.2);
+        }
+
+        .toolbar-btn {
+            background: rgba(255, 255, 255, 0.1);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        .path-input {
+            flex: 1;
+            background: rgba(0, 0, 0, 0.3);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            width: 100%;
+        }
+
+        .file-list,
+        .process-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+
+        .file-item,
+        .process-row {
+            padding: 6px 8px;
+            cursor: pointer;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .file-item:hover,
+        .process-row:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        /* Context Menu */
+        .context-menu {
+            position: absolute;
+            background: rgba(30, 30, 40, 0.95);
+            border: 1px solid var(--glass-border);
+            border-radius: 6px;
+            padding: 5px 0;
+            min-width: 150px;
+            display: none;
+            z-index: 9999;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(10px);
+        }
+
+        .context-item {
+            padding: 8px 15px;
+            font-size: 13px;
+            cursor: pointer;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .context-item:hover {
+            background: var(--accent);
+            color: white;
+        }
+
+        /* Terminal */
+        .terminal-content {
+            background: #000;
+            color: #0f0;
+            font-family: 'Consolas', monospace;
+            padding: 10px;
+            height: 100%;
+            overflow-y: auto;
+            font-size: 14px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .terminal-output {
+            flex: 1;
+            white-space: pre-wrap;
+            overflow-y: auto;
+            margin-bottom: 10px;
+        }
+
+        .terminal-input-line {
+            display: flex;
+            align-items: center;
+        }
+
+        .terminal-prompt {
+            color: #0f0;
+            margin-right: 5px;
+        }
+
+        .terminal-input {
+            background: transparent;
+            border: none;
+            color: #fff;
+            font-family: 'Consolas', monospace;
+            flex: 1;
+            outline: none;
+            font-size: 14px;
+        }
+    </style>
+
+</head>
+
+<body>
+    <div class="desktop-area" id="desktopArea">
+        <div class="desktop-icon" onclick="openWindow('explorer');">
+            <div class="icon-img">📁</div>
+            <div class="icon-name">Explorer</div>
+        </div>
+        <div class="desktop-icon" onclick="openWindow('taskmgr');">
+            <div class="icon-img">📊</div>
+            <div class="icon-name">Task Mgr</div>
+        </div>
+        <div class="desktop-icon" onclick="openWindow('cmd');">
+            <div class="icon-img">💻</div>
+            <div class="icon-name">CMD</div>
+        </div>
+    </div>
+    <div class="start-menu" id="startMenu">
+        <div class="start-header">All Applications</div>
+        <div class="app-list">
+            <div class="menu-item" onclick="openWindow('explorer'); toggleStartMenu();">
+                <span>📁</span><span>File Explorer</span>
+            </div>
+            <div class="menu-item" onclick="openWindow('taskmgr'); toggleStartMenu();"><span>📊</span><span>Task
+                    Manager</span></div>
+            <div class="menu-item" onclick="openWindow('cmd'); toggleStartMenu();"><span>💻</span><span>Command
+                    Prompt</span></div>
+            <div class="menu-item" onclick="window.close()"><span>🚪</span><span>Exit Desktop</span></div>
+        </div>
+    </div>
+    <div class="taskbar">
+        <div class="start-btn" onclick="toggleStartMenu()">❖</div>
+        <div class="task-list" id="taskList">
+            <!-- Active windows here -->
+        </div>
+        <div class="tray"><span id="clock">00:00</span><span>ENG</span></div>
+    </div>
+    <div style="display:none;">
+        <div id="tpl-explorer">
+            <div class="window-content" style="height:100%">
+                <div class="file-toolbar"><button class="toolbar-btn" onclick="goUp(this)">↑</button><input type="text"
+                        class="path-input" value="C:\" onkeydown=" onPathKeydown(event, this)">
+                    <button class="toolbar-btn" onclick="goToPath(this)">Go</button><button class="toolbar-btn"
+                        onclick="refreshFiles(this)">↻</button>
+                </div>
+                <div class="file-list"></div>
+            </div>
+        </div>
+        <div id="tpl-taskmgr">
+            <div class="window-content" style="height:100%">
+                <div class="file-toolbar"><button class="toolbar-btn" onclick="refreshProcesses(this)">↻
+                        Refresh</button></div>
+                <div class="process-list"></div>
+            </div>
+            <div id="tpl-cmd">
+                <div class="window-content" style="height:100%; padding:0;">
+                    <div class="terminal-content" id="term-content"
+                        onclick="document.getElementById('term-input').focus()">
+                        <div class="terminal-output" id="term-output">Microsoft Windows
+                            [Version 10.0.19045] (c) Microsoft Corporation. All rights
+                            reserved. </div>
+                        <div class="terminal-input-line"><span class="terminal-prompt">C:\></span><input type="text"
+                                class="terminal-input" id="term-input" autocomplete="off" onkeydown="onTermKey(event)">
+                        </div>
+                    </div>
+                    class="toolbar-btn" onclick="refreshFiles(this)">↻</button>
+                </div>
+                <div class="file-list"></div>
+            </div>
+        </div>
+        < !-- TaskMgr Template -->
+            <div id="tpl-taskmgr">
+                <div class="window-content" style="height:100%">
+                    <div class="file-toolbar"><button class="toolbar-btn" onclick="refreshProcesses(this)">↻
+                            Refresh</button></div>
+                    <div class="process-list"></div>
+                </div>
+                < !-- CMD Template -->
+                    <div id="tpl-cmd">
+                        <div class="window-content" style="height:100%; padding:0;">
+                            <div class="terminal-content" id="term-content"
+                                onclick="document.getElementById('term-input').focus()">
+                                <div class="terminal-output" id="term-output">Microsoft Windows
+                                    [Version 10.0.19045] (c) Microsoft Corporation. All rights
+                                    reserved. </div>
+                                <div class="terminal-input-line"><span class="terminal-prompt">C:\></span><input
+                                        type="text" class="terminal-input" id="term-input" autocomplete="off"
+                                        onkeydown="onTermKey(event)"></div>
+                            </div>
+                        </div>
+                    </div>
+            </div>
+            <script>const socket = io();
+                const PC_ID = "{{ pc.pc_id }}";
+
+                // --- Socket Logic ---
+                socket.on('connect', () => {
+                    console.log("Connected to desktop socket");
+                });
+
+                socket.on('command_result', (data) => {
+                    if (data.pc_id !== PC_ID) return;
+
+                    // Dispatch to active window logic
+                    if (data.command === 'list_dir') {
+                        handleFileList(data.result);
+                    }
+
+                    else if (data.command === 'processes') {
+                        handleProcessList(data.result.processes || []);
+                    }
+
+                    else if (data.command === 'kill_process') {
+                        // Refresh if taskmgr is open
+                        const win = document.getElementById('win-taskmgr');
+
+                        if (win && win.style.display !== 'none') {
+                            refreshProcesses(win.querySelector('button'));
+                        }
+                    }
+
+                    else if (data.command === 'download_file' || data.command === 'archive_folder') {
+
+                        // Auto-download logic
+                        if (data.result && data.result.filename && data.result.data) {
+                            downloadDataUrl(data.result.data, data.result.filename);
+                        }
+                    }
+
+                    else if (data.command === 'execute_cmd') {
+                        // CMD Output
+                        const out = document.getElementById('term-output');
+
+                        if (out) {
+                            out.innerText += "\n" + (data.result.output || data.result.error || "");
+                            out.scrollTop = out.scrollHeight;
+                        }
+                    }
+                });
+
+                function sendCmd(cmd, params = {}) {
+                    socket.emit('send_command', {
+                        pc_id: PC_ID, command: cmd, params: params
+                    });
+                }
+
+
+                // --- Window Manager ---
+                let zIndex = 100;
+                let activeWindow = null;
+                let dragging = null;
+                let resizing = null;
+                let dragOffX = 0,
+                    dragOffY = 0;
+                let initW = 0,
+                    initH = 0;
+
+                function openWindow(appId) {
+                    let win = document.getElementById('win-' + appId);
+
+                    if (!win) {
+                        // Create new window
+                        win = document.createElement('div');
+                        win.id = 'win-' + appId;
+                        win.className = 'window';
+                        win.style.left = '50px';
+                        win.style.top = '50px';
+                        win.style.width = '600px';
+                        win.style.height = '400px';
+
+                        let title = appId === 'explorer' ? 'File Explorer' : (appId === 'taskmgr' ? 'Task Manager' : 'Command Prompt');
+                        let contentHTML = document.getElementById('tpl-' + appId).innerHTML;
+
+                        win.innerHTML = `
+                    <div class="window-header">
+                        <div class="window-title">${title}</div>
+                        <div class="window-controls">
+                            <button class="close" onclick="closeWindow('${appId}')">×</button>
+                        </div>
+                    </div>
+                    ${contentHTML}
+                    <div class="resize-handle"></div>
+                `;
+
+                        document.body.appendChild(win);
+
+                        // Add event listeners for drag/resize
+                        setupWindowEvents(win);
+                        addTaskbarItem(appId, title);
+                    }
+
+                    win.style.display = 'flex';
+                    bringToFront(win);
+
+                    // Init load
+                    if (appId === 'explorer') refreshFiles(win.querySelector('.toolbar-btn'));
+                    if (appId === 'taskmgr') refreshProcesses(win.querySelector('.toolbar-btn'));
+                    if (appId === 'cmd') setTimeout(() => document.getElementById('term-input').focus(), 100);
+                }
+
+                function closeWindow(id) {
+                    const win = document.getElementById('win-' + id);
+                    if (win) win.style.display = 'none';
+                    removeTaskbarItem(id);
+                }
+
+                function bringToFront(win) {
+                    zIndex++;
+                    win.style.zIndex = zIndex;
+                    activeWindow = win;
+
+                    // Highlight taskbar
+                    document.querySelectorAll('.task-item').forEach(t => t.classList.remove('active'));
+                    const task = document.getElementById('task-' + win.id.replace('win-', ''));
+                    if (task) task.classList.add('active');
+                }
+
+                function setupWindowEvents(win) {
+                    const header = win.querySelector('.window-header');
+                    const resize = win.querySelector('.resize-handle');
+
+                    win.addEventListener('mousedown', () => bringToFront(win));
+
+                    header.addEventListener('mousedown', (e) => {
+                        dragging = win;
+                        dragOffX = e.clientX - win.offsetLeft;
+                        dragOffY = e.clientY - win.offsetTop;
+                    });
+
+                    resize.addEventListener('mousedown', (e) => {
+                        resizing = win;
+                        dragOffX = e.clientX;
+                        dragOffY = e.clientY;
+                        initW = win.offsetWidth;
+                        initH = win.offsetHeight;
+                        e.stopPropagation();
+                    });
+                }
+
+                document.addEventListener('mousemove', (e) => {
+                    if (dragging) {
+                        dragging.style.left = (e.clientX - dragOffX) + 'px';
+                        dragging.style.top = (e.clientY - dragOffY) + 'px';
+                    }
+
+                    if (resizing) {
+                        resizing.style.width = (initW + (e.clientX - dragOffX)) + 'px';
+                        resizing.style.height = (initH + (e.clientY - dragOffY)) + 'px';
+                    }
+                });
+
+                document.addEventListener('mouseup', () => {
+                    dragging = null;
+                    resizing = null;
+                });
+
+                // --- Taskbar ---
+                function addTaskbarItem(id, title) {
+                    if (document.getElementById('task-' + id)) return;
+                    const item = document.createElement('div');
+                    item.className = 'task-item';
+                    item.id = 'task-' + id;
+                    item.textContent = title;
+
+                    item.onclick = () => {
+                        const win = document.getElementById('win-' + id);
+
+                        if (win.style.display === 'none') {
+                            win.style.display = 'flex';
+                            bringToFront(win);
+                        }
+
+                        else if (activeWindow === win) {
+                            win.style.display = 'none';
+                        }
+
+                        else {
+                            bringToFront(win);
+                        }
+                    }
+
+                        ;
+                    document.getElementById('taskList').appendChild(item);
+                }
+
+                function removeTaskbarItem(id) {
+                    const item = document.getElementById('task-' + id);
+                    if (item) item.remove();
+                }
+
+                function toggleStartMenu() {
+                    document.getElementById('startMenu').classList.toggle('visible');
+                }
+
+                document.addEventListener('click', (e) => {
+                    if (!e.target.closest('.start-menu') && !e.target.closest('.start-btn')) {
+                        document.getElementById('startMenu').classList.remove('visible');
+                    }
+                });
+
+                function updateClock() {
+                    const now = new Date();
+
+                    document.getElementById('clock').textContent = now.toLocaleTimeString([], {
+                        hour: '2-digit', minute: '2-digit'
+                    });
+                }
+
+                setInterval(updateClock, 1000);
+                updateClock();
+
+                // --- App Logic : Explorer ---
+                // Since we can have multiple windows, let's just stick to ONE explorer for now for simplicity in result handling
+                // Or we find the active explorer window.
+
+                function getActiveExplorer() {
+                    return document.getElementById('win-explorer');
+                }
+
+                function refreshFiles(btn) {
+                    sendCmd('list_dir');
+                    const list = getActiveExplorer().querySelector('.file-list');
+                    list.innerHTML = '<div>Loading...</div>';
+                }
+
+                function handleFileList(result) {
+                    const win = getActiveExplorer();
+                    if (!win) return;
+
+                    const list = win.querySelector('.file-list');
+                    const input = win.querySelector('.path-input');
+
+                    if (result.cwd) input.value = result.cwd;
+
+                    list.innerHTML = '';
+
+                    if (result.files) {
+                        const lines = result.files.split('\n');
+
+                        lines.forEach(line => {
+                            if (!line) return;
+                            const isDir = line.startsWith('[DIR]');
+                            // [DIR] is 6 chars, [FILE] is 7 chars
+                            const name = isDir ? line.substring(6) : line.substring(7);
+
+                            const el = document.createElement('div');
+                            el.className = 'file-item';
+
+                            el.innerHTML = `<span>${isDir ? '📁' : '📄'}</span> <span>${name}</span>`;
+                            el.oncontextmenu = (e) => showCtx(e, name, isDir);
+
+                            el.ondblclick = () => {
+                                if (isDir) {
+                                    sendCmd('change_dir', {
+                                        path: name
+                                    });
+                                    setTimeout(() => sendCmd('list_dir'), 200);
+                                }
+                            }
+
+                                ;
+                            list.appendChild(el);
+                        });
+                    }
+                }
+
+                function goUp() {
+                    sendCmd('change_dir', {
+                        path: '..'
+                    });
+                    setTimeout(() => sendCmd('list_dir'), 200);
+                }
+
+                function goToPath(btn) {
+                    const win = btn.closest('.window');
+                    const path = win.querySelector('.path-input').value;
+
+                    sendCmd('change_dir', {
+                        path: path
+                    });
+                    setTimeout(() => sendCmd('list_dir'), 200);
+                }
+
+                function onPathKeydown(e, input) {
+                    if (e.key === 'Enter') {
+                        sendCmd('change_dir', {
+                            path: input.value
+                        });
+                        setTimeout(() => sendCmd('list_dir'), 200);
+                    }
+                }
+
+                // --- App Logic: Task Mgr ---
+                function refreshProcesses(btn) {
+                    sendCmd('processes');
+                    const win = document.getElementById('win-taskmgr');
+                    if (win) win.querySelector('.process-list').innerHTML = '<div>Loading...</div>';
+                }
+
+                function handleProcessList(list) {
+                    const win = document.getElementById('win-taskmgr');
+                    if (!win) return;
+                    const container = win.querySelector('.process-list');
+                    container.innerHTML = '';
+
+                    const table = document.createElement('table');
+                    table.style.width = '100%';
+                    table.style.fontSize = '12px';
+                    table.style.borderCollapse = 'collapse';
+
+                    table.innerHTML = ` <tr style="text-align:left; background:rgba(255,255,255,0.1);"><th style="padding:5px;">PID</th><th style="padding:5px;">Check</th><th style="padding:5px;">Action</th></tr>`;
+
+                    list.forEach(p => {
+                        const tr = document.createElement('tr');
+                        tr.style.borderBottom = '1px solid rgba(255,255,255,0.05)';
+
+                        tr.innerHTML = `
+                            <td style="padding:5px;">${p.pid}</td>
+                            <td style="padding:5px;">${p.name}</td>
+                            <td style="padding:5px;"><button onclick="kill(${p.pid})" style="color:#ff6b6b;background:none;border:none;cursor:pointer;">End</button></td>
+                        `;
+                        table.appendChild(tr);
+                    });
+                    container.appendChild(table);
+                }
+
+                function kill(pid) {
+                    if (confirm("Kill " + pid + "?")) sendCmd('kill_process', {
+                        pid: pid
+                    });
+                }
+
+            </script>
+            <!-- Context Menu HTML -->
+            <div class="context-menu" id="ctxMenu">
+                <div class="context-item" onclick="ctxAction('download')">⬇ Download</div>
+                <div class="context-item" onclick="ctxAction('rename')">✏ Rename</div>
+                <div class="context-item" onclick="ctxAction('delete')">🗑 Delete</div>
+            </div>
+            <script> // --- Context Menu Logic ---
+                let ctxTarget = null;
+                let ctxName = "";
+                let ctxIsDir = false;
+
+                document.addEventListener('click', () => {
+                    document.getElementById('ctxMenu').style.display = 'none';
+                });
+
+                function showCtx(e, name, isDir) {
+                    e.preventDefault();
+                    const menu = document.getElementById('ctxMenu');
+                    menu.style.display = 'block';
+                    menu.style.left = e.pageX + 'px';
+                    menu.style.top = e.pageY + 'px';
+
+                    ctxName = name;
+                    ctxIsDir = isDir;
+                }
+
+                function ctxAction(action) {
+                    const currentPath = document.querySelector('#win-explorer .path-input').value;
+                    // Ensure trailing slash
+                    const fullPath = (currentPath.endsWith('\\') ? currentPath : currentPath + '\\') + ctxName;
+
+                    if (action === 'download') {
+                        if (ctxIsDir) {
+                            sendCmd('archive_folder', {
+                                path: fullPath
+                            });
+                        }
+
+                        else {
+                            sendCmd('download_file', {
+                                path: fullPath
+                            });
+                        }
+                    }
+
+                    else if (action === 'delete') {
+                        if (confirm('Delete ' + ctxName + '?')) {
+                            sendCmd('delete_file', {
+                                path: fullPath
+                            }); // Agent should handle dir deletion too if strictly implemented or use delete_file usually removes both in simple implementations or we need check. Agent uses fs::remove which handles both.
+                            setTimeout(() => refreshFiles(), 500);
+                        }
+                    }
+
+                    else if (action === 'rename') {
+                        const newName = prompt("Rename " + ctxName + " to:", ctxName);
+
+                        if (newName && newName !== ctxName) {
+                            const newFullPath = (currentPath.endsWith('\\') ? currentPath : currentPath + '\\') + newName;
+
+                            sendCmd('rename_file', {
+                                path: fullPath, new_path: newFullPath
+                            });
+                            setTimeout(() => refreshFiles(), 500);
+                        }
+                    }
+                }
+
+                function downloadDataUrl(base64, filename) {
+                    const link = document.createElement('a');
+                    link.href = 'data:application/octet-stream;base64,' + base64;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }
+
+                // --- CMD Logic ---
+                const cmdHistory = [];
+                let cmdIdx = -1;
+
+                function onTermKey(e) {
+                    if (e.key === 'Enter') {
+                        const input = e.target;
+                        const val = input.value.trim();
+
+                        if (val) {
+                            document.getElementById('term-output').innerText += "\nC:\\> " + val;
+
+                            sendCmd('execute_cmd', {
+                                command: val
+                            });
+                            cmdHistory.push(val);
+                            cmdIdx = cmdHistory.length;
+                            input.value = '';
+                        }
+                    }
+
+                    else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+
+                        if (cmdIdx > 0) {
+                            cmdIdx--;
+                            e.target.value = cmdHistory[cmdIdx];
+                        }
+                    }
+
+                    else if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+
+                        if (cmdIdx < cmdHistory.length - 1) {
+                            cmdIdx++;
+                            e.target.value = cmdHistory[cmdIdx];
+                        }
+
+                        else {
+                            cmdIdx = cmdHistory.length;
+                            e.target.value = '';
+                        }
+                    }
+                }
+
+            </script>
+</body>
+
+</html>

@@ -4,6 +4,7 @@ import os
 import json
 import uuid
 import html
+import base64
 from datetime import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message, CallbackQuery, BufferedInputFile, InlineKeyboardButton, InlineKeyboardMarkup
@@ -984,7 +985,7 @@ async def handle_cmd_input(message: Message, state: FSMContext):
     pc_id = data.get("pc_id")
     result = await ws_server.send_command(pc_id, "execute_cmd", {"cmd": message.text}, timeout=60)
     output = result.get("output", result.get("error", "Нет вывода"))
-    await message.answer(f"💻 <b>Вывод:</b>\n<pre>{output[:4000]}</pre>", parse_mode="HTML")
+    await message.answer(f"💻 <b>Вывод:</b>\n<pre>{html.escape(output[:4000])}</pre>", parse_mode="HTML")
     await state.clear()
 
 @dp.message(InputStates.waiting_for_url)

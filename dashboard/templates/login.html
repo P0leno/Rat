@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,50 +8,71 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
+
 <body class="login-page">
-    <!-- Background Image -->
     <div class="bg-image"></div>
-    
-    <!-- Glass Login Panel -->
+
     <div class="login-panel">
-        <form method="POST" class="login-form">
-            <input 
-                type="text" 
-                name="ws_url" 
-                placeholder="WebSocket URL" 
-                value="ws://localhost:8765/dash"
-                class="input-field"
-            >
-            
-            <input 
-                type="text" 
-                name="username" 
-                placeholder="Username" 
-                class="input-field"
-                autocomplete="off"
-            >
-            
-            <input 
-                type="password" 
-                name="password" 
-                placeholder="Password" 
-                class="input-field"
-            >
-            
-            <input 
-                type="text" 
-                name="key" 
-                placeholder="Encryption Key (Hex)" 
-                class="input-field"
-                autocomplete="off"
-            >
-            
+        <form method="POST" class="login-form" id="loginForm">
+            <input type="text" name="ws_url" id="ws_url" placeholder="WebSocket URL" value="ws://localhost:8765/dash"
+                class="input-field">
+
+            <input type="text" name="username" id="username" placeholder="Username" class="input-field"
+                autocomplete="off">
+
+            <input type="password" name="password" id="password" placeholder="Password" class="input-field">
+
+            <input type="text" name="key" id="key" placeholder="Encryption Key (Hex)" class="input-field"
+                autocomplete="off">
+
+            <label class="remember-label">
+                <input type="checkbox" name="remember" id="remember" checked>
+                <span>Запомнить меня</span>
+            </label>
+
             {% if error %}
             <div class="error-message">{{ error }}</div>
             {% endif %}
-            
+
             <button type="submit" class="btn-primary">Продолжить</button>
         </form>
     </div>
+
+    <script>
+        // Load saved credentials on page load
+        document.addEventListener('DOMContentLoaded', function () {
+            const saved = localStorage.getItem('dashboard_creds');
+            if (saved) {
+                try {
+                    const creds = JSON.parse(saved);
+                    document.getElementById('ws_url').value = creds.ws_url || 'ws://localhost:8765/dash';
+                    document.getElementById('username').value = creds.username || '';
+                    document.getElementById('password').value = creds.password || '';
+                    document.getElementById('key').value = creds.key || '';
+
+                    // Auto-submit if all fields are filled
+                    if (creds.username && creds.password && creds.key) {
+                        document.getElementById('loginForm').submit();
+                    }
+                } catch (e) { }
+            }
+        });
+
+        // Save credentials on form submit
+        document.getElementById('loginForm').addEventListener('submit', function () {
+            if (document.getElementById('remember').checked) {
+                const creds = {
+                    ws_url: document.getElementById('ws_url').value,
+                    username: document.getElementById('username').value,
+                    password: document.getElementById('password').value,
+                    key: document.getElementById('key').value
+                };
+                localStorage.setItem('dashboard_creds', JSON.stringify(creds));
+            } else {
+                localStorage.removeItem('dashboard_creds');
+            }
+        });
+    </script>
 </body>
+
 </html>

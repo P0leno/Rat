@@ -1,7 +1,7 @@
 import os
 
 # Telegram Bot
-BOT_TOKEN = os.getenv("BOT_TOKEN", "8343171251:AAEAMDukFhnppMcP04rpZGQfnFfZGnt7OLE")
+BOT_TOKEN = os.getenv("BOT_TOKEN", "8297760328:AAH52t7jWk8ugf8fuDq2W-muQJDwLxHlY5w")
 
 # WebSocket Server
 WS_HOST = os.getenv("WS_HOST", "0.0.0.0")

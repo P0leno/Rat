@@ -872,3 +872,47 @@ async def uninstall_module_from_pc(pc_id: str, module_id: int) -> bool:
         return True
     except:
         return False
+
+# ============== Dashboard Users ==============
+
+async def get_all_dashboard_users() -> List[Dict[str, Any]]:
+    """Get all dashboard users for authentication"""
+    db = await get_db()
+    conn = db.get_conn()
+    cursor = await conn.execute('SELECT * FROM dashboard_users')
+    rows = await cursor.fetchall()
+    return [dict(row) for row in rows]
+
+async def get_dashboard_user(username: str) -> Optional[Dict[str, Any]]:
+    """Get a specific dashboard user by username"""
+    db = await get_db()
+    conn = db.get_conn()
+    cursor = await conn.execute('SELECT * FROM dashboard_users WHERE username = ?', (username,))
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+async def add_dashboard_user(username: str, password_hash: str, auth_key: str, created_by: int = None) -> bool:
+    """Add a new dashboard user"""
+    db = await get_db()
+    conn = db.get_conn()
+    try:
+        await conn.execute('''
+            INSERT INTO dashboard_users (username, password, auth_key, created_by)
+            VALUES (?, ?, ?, ?)
+        ''', (username, password_hash, auth_key, created_by))
+        await conn.commit()
+        return True
+    except:
+        return False
+
+async def delete_dashboard_user(username: str) -> bool:
+    """Delete a dashboard user"""
+    db = await get_db()
+    conn = db.get_conn()
+    try:
+        await conn.execute('DELETE FROM dashboard_users WHERE username = ?', (username,))
+        await conn.commit()
+        return True
+    except:
+        return False
+
